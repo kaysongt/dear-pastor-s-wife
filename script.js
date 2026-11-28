@@ -593,8 +593,9 @@ function updateAnnounceBar() {
     return;
   }
   const underway = next.sort <= eventTodayISO(next);
+  const dateLabel = !underway ? "Next up" : next.status === "details" ? "Today" : "Happening now";
   inner.innerHTML = `
-    <span class="announce-tag">${underway ? "Happening now" : "Next up"}</span>
+    <span class="announce-tag">${dateLabel}</span>
     <p><strong>${escapeHtml(next.title)}</strong>, ${escapeHtml(next.date)}${next.location ? " · " + escapeHtml(next.location) : ""}.</p>
     <a class="announce-note" href="${eventUrl(next)}">${next.status === "details" ? "Event details" : underway ? "Stay informed about future events" : next.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>`;
 }

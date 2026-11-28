@@ -148,6 +148,14 @@ async function main() {
     }
     p.dom.window.close();
   }
+  for (const now of ['2026-12-05T14:59:00Z', '2026-12-06T05:59:00Z']) {
+    const p = page('index.html', '', false, now);
+    const bar = p.w.document.querySelector('#announceBar');
+    assert.equal(bar.querySelector('.announce-tag').textContent, 'Today');
+    assert.match(bar.textContent, /9:00 a.m. CT/);
+    assert.equal(bar.querySelector('.announce-note').getAttribute('href'), 'partner-breakfast-2026.html');
+    p.dom.window.close();
+  }
   const breakfast = page('partner-breakfast-2026.html', '', false, '2026-11-28T01:11:00Z');
   assert.equal(breakfast.w.document.querySelector('time').dateTime, '2026-12-05T09:00:00-06:00');
   assert.match(breakfast.w.document.querySelector('main').textContent, /1200 Burr Ridge Parkway/);
