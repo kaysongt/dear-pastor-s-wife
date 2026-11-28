@@ -1,0 +1,86 @@
+/* The breakfast invitation palette is scoped to the feature and detail. */
+.breakfast-shell,
+.featured-event.has-event-poster {
+  --breakfast-ink: #342918;
+  --breakfast-gold: #715118;
+  --breakfast-line: #c5a86c;
+  --breakfast-paper: #fcf8ee;
+  color: var(--breakfast-ink);
+  background: var(--breakfast-paper);
+  border: 1px solid var(--breakfast-line);
+}
+.breakfast-shell {
+  width: min(71rem, calc(100% - 2rem));
+  margin: clamp(1rem, 4vw, 3rem) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  align-items: center;
+  gap: clamp(1.25rem, 4vw, 4rem);
+  padding: clamp(1.25rem, 4vw, 3rem);
+  outline: 1px solid #e6d4ac;
+  outline-offset: -7px;
+  border-radius: 1rem;
+}
+.breakfast-back { display: inline-block; margin-bottom: clamp(1.1rem, 3vw, 2.75rem); }
+.breakfast-kicker {
+  color: var(--breakfast-gold);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  font-size: .76rem;
+}
+.breakfast-shell h1 {
+  margin: .5rem 0 1rem;
+  font-size: clamp(2.6rem, 6.2vw, 5.5rem);
+  line-height: .98;
+  color: var(--breakfast-ink);
+}
+.breakfast-shell h1 em { font-weight: inherit; color: var(--breakfast-gold); }
+.breakfast-details {
+  display: grid;
+  gap: .85rem;
+  margin: 1.6rem 0;
+  padding: 1.15rem 0;
+  border-block: 1px solid #e3cea6;
+}
+.breakfast-details dt {
+  color: var(--breakfast-gold);
+  font-weight: 700;
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.breakfast-details dd { margin: .2rem 0 0; font-size: 1rem; }
+.breakfast-shell .breakfast-back,
+.breakfast-shell address { color: var(--breakfast-gold); }
+.breakfast-shell address { font-style: normal; }
+.breakfast-shell .button,
+.has-event-poster .button {
+  background: var(--breakfast-gold);
+  color: #fffaf0;
+  border-color: var(--breakfast-gold);
+}
+.breakfast-shell .button:hover,
+.has-event-poster .button:hover { background: #51390e; color: #fffaf0; }
+.breakfast-invitation { margin: 0; }
+.breakfast-invitation img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #e6d4ac;
+  box-shadow: 0 14px 34px #3a2a171a;
+}
+.featured-event.has-event-poster {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+  align-items: center;
+}
+.has-event-poster .event-poster { padding: 1rem; min-height: 0; }
+.has-event-poster .event-poster img { width: 100%; height: auto; max-width: 220px; }
+.has-event-poster .featured-event-body h3 { color: var(--breakfast-ink); }
+.has-event-poster .featured-event-date { color: var(--breakfast-gold); }
+@media (max-width: 42rem) {
+  .breakfast-shell, .featured-event.has-event-poster { grid-template-columns: minmax(0, 1fr); }
+  .has-event-poster .featured-event-body { grid-row: 1; padding: 1.35rem; }
+}

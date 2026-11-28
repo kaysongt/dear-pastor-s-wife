@@ -126,12 +126,33 @@ async function main() {
     p.dom.window.close();
   }
   for (const file of ['index.html', 'events.html']) {
-    const p = page(file, '', false, '2026-10-10T12:00:00Z');
+    const p = page(file, '', false, '2026-12-06T06:00:00Z');
     assert.doesNotMatch(p.w.document.querySelector('#eventTimeline').textContent, /DPW Retreat/);
     assert.match(p.w.document.querySelector('#announceBar').textContent, /Stay informed/);
     assert.ok(p.w.document.querySelector('a[href="stay-informed.html"]'));
     p.dom.window.close();
   }
+  for (const file of ['index.html', 'events.html']) {
+    const p = page(file, '', false, '2026-11-28T01:11:00Z');
+    const d = p.w.document;
+    const selector = 'a[href="partner-breakfast-2026.html"]';
+    assert.match(d.querySelector('#announceBar ' + selector).textContent, /Event details/);
+    assert.match(d.querySelector('#eventTimeline').textContent, /Dec 5, 2026 · 9:00 a.m. CT/);
+    assert.match(d.querySelector('#eventTimeline ' + selector).textContent, /Event details/);
+    if (file === 'events.html') {
+      assert.ok(d.querySelector('#eventFeatured img[src="assets/partner-breakfast-2026.jpg"]'));
+      d.querySelector('[data-event-filter="partner-event"]').click();
+      assert.match(d.querySelector('#eventTimeline').textContent, /The Partner Breakfast/);
+      d.querySelector('[data-event-filter="retreat"]').click();
+      assert.equal(d.querySelector('#eventTimeline ' + selector), null);
+    }
+    p.dom.window.close();
+  }
+  const breakfast = page('partner-breakfast-2026.html', '', false, '2026-11-28T01:11:00Z');
+  assert.equal(breakfast.w.document.querySelector('time').dateTime, '2026-12-05T09:00:00-06:00');
+  assert.match(breakfast.w.document.querySelector('main').textContent, /1200 Burr Ridge Parkway/);
+  assert.equal(breakfast.w.document.querySelector('main form, main a[href*="stripe"]'), null);
+  breakfast.dom.window.close();
   const redirect = fs.readFileSync(path.join(root, 'europe-retreat/index.html'), 'utf8');
   const redirectScript = [...redirect.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
   let destination;

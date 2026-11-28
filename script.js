@@ -453,6 +453,15 @@ const RESOURCES = [
 // drive the announcement bar; their `link` points off-site to the host.
 const EVENTS = [
   {
+    slug: "partner-breakfast-2026", category: "partner-event", year: 2026,
+    date: "Dec 5, 2026 · 9:00 a.m. CT", sort: "2026-12-05", timeZone: "America/Chicago",
+    title: "The Partner Breakfast", location: "Burr Ridge, IL",
+    venue: "Chicago Marriott Southwest at Burr Ridge",
+    desc: "Dear Pastor’s Wife invites you to The Partner Breakfast at the Chicago Marriott Southwest at Burr Ridge.",
+    status: "details", link: "partner-breakfast-2026.html",
+    poster: "assets/partner-breakfast-2026.jpg",
+  },
+  {
     slug: "summer-blast", category: "conference", year: 2026,
     date: "Jul 30 to Aug 2, 2026", sort: "2026-07-30", endSort: "2026-08-02",
     title: "Summer Blast", location: "United States", venue: "Hosted by KingsWord",
@@ -502,7 +511,7 @@ const EVENTS = [
   },
 ];
 
-const EVENT_CAT_LABEL = { conference: "Conference", "tea-party": "Tea Party", retreat: "Retreat" };
+const EVENT_CAT_LABEL = { conference: "Conference", "tea-party": "Tea Party", retreat: "Retreat", "partner-event": "Partner Event" };
 
 // --- Event date helpers: auto-expire past events so the itinerary rotates. ---
 // An event drops off the day AFTER it ends, so the next one rises automatically.
@@ -511,7 +520,10 @@ const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const eventEndISO = (e) => e.endSort || e.sort;
-const isPastEvent = (e) => eventEndISO(e) < todayISO();
+const eventTodayISO = (e) => e.timeZone
+  ? new Intl.DateTimeFormat("en-CA", { timeZone: e.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+  : todayISO();
+const isPastEvent = (e) => eventEndISO(e) < eventTodayISO(e);
 const eventUrl = (e) => e.link || `event.html?slug=${encodeURIComponent(e.slug)}`;
 const isExternal = (url) => /^https?:\/\//.test(url || "");
 const findEvent = (slug) => EVENTS.find(e => e.slug === slug);
@@ -580,11 +592,11 @@ function updateAnnounceBar() {
     inner.innerHTML = `<span class="announce-tag">Stay informed</span><p>Be the first to hear about future DPW events.</p><a class="announce-note" href="stay-informed.html">Join our mailing list →</a>`;
     return;
   }
-  const underway = next.sort <= todayISO();
+  const underway = next.sort <= eventTodayISO(next);
   inner.innerHTML = `
     <span class="announce-tag">${underway ? "Happening now" : "Next up"}</span>
     <p><strong>${escapeHtml(next.title)}</strong>, ${escapeHtml(next.date)}${next.location ? " · " + escapeHtml(next.location) : ""}.</p>
-    <a class="announce-note" href="${eventUrl(next)}">${underway ? "Stay informed about future events" : next.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>`;
+    <a class="announce-note" href="${eventUrl(next)}">${next.status === "details" ? "Event details" : underway ? "Stay informed about future events" : next.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>`;
 }
 
 // Fundraising Partnership Program: names + suggested ranges only.
@@ -699,11 +711,17 @@ function renderFeaturedEvents() {
   wrap.hidden = list.length === 0;
 
   wrap.innerHTML = list.map(e => `
-    <article class="featured-event reveal">
-      <div class="featured-event-art art-${e.art || "plum"}" aria-hidden="true">
-        ${VESSEL_SVG}
-        <span class="featured-flag">Featured</span>
-      </div>
+    <article class="featured-event reveal${e.poster ? " has-event-poster" : ""}">
+      ${e.poster ? `
+        <div class="featured-event-art event-poster">
+          <img src="${e.poster}" alt="Ivory-and-gold Partner Breakfast invitation with an embossed wax seal" width="714" height="1000" />
+        </div>
+      ` : `
+        <div class="featured-event-art art-${e.art || "plum"}" aria-hidden="true">
+          ${VESSEL_SVG}
+          <span class="featured-flag">Featured</span>
+        </div>
+      `}
       <div class="featured-event-body">
         <span class="tl-cat tl-cat-${e.category}">${EVENT_CAT_LABEL[e.category] || ""}</span>
         <h3>${e.title}</h3>
@@ -711,7 +729,7 @@ function renderFeaturedEvents() {
         <p class="featured-event-desc">${e.desc}</p>
         <div class="featured-event-action">
           ${!e.guest ? `
-            <a class="button primary" href="${eventUrl(e)}">${e.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>
+            <a class="button primary" href="${eventUrl(e)}">${e.status === "details" ? "Event details" : e.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>
           ` : `
             <a class="button primary" href="${eventUrl(e)}">Event details →</a>
           `}
@@ -760,7 +778,7 @@ function renderEvents() {
           </div>
           <div class="tl-action">
             ${!e.guest ? `
-              <a class="tl-link" href="${eventUrl(e)}">${e.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>
+              <a class="tl-link" href="${eventUrl(e)}">${e.status === "details" ? "Event details" : e.status === "full" ? "Registration full · Stay informed" : "Register"} →</a>
             ` : `
               ${e.guest ? '<span class="tl-status status-guest">Guest speaker</span>' : (statusMap[e.status] || "")}
               <a class="tl-link" href="${eventUrl(e)}"${linkAttrs}>${linkLabel} →</a>
@@ -793,7 +811,7 @@ $$(".event-filters .filter-chip").forEach(chip => {
 (function applyEventFilterFromQuery() {
   if (!$("#eventTimeline")) return;
   const wanted = new URLSearchParams(window.location.search).get("filter");
-  const allowed = ["conference", "tea-party", "retreat"];
+  const allowed = ["conference", "tea-party", "retreat", "partner-event"];
   if (wanted && allowed.includes(wanted)) setEventFilter(wanted);
 })();
 
@@ -1207,6 +1225,11 @@ function renderEventDetail() {
 
   const slug = new URLSearchParams(window.location.search).get("slug");
   const e = slug ? findEvent(slug) : null;
+
+  if (e?.status === "details" && e.link) {
+    window.location.replace(e.link);
+    return;
+  }
 
   if (e && e.archived) {
     window.location.replace("stay-informed.html");
