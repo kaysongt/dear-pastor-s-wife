@@ -884,7 +884,8 @@ function initDonateWidget() {
   const feeFor = (base) => base * CONFIG.payments.feePercent + CONFIG.payments.feeFixed;
   const fmt = (n) => n.toLocaleString("en-US");
 
-  amountsWrap.innerHTML = DONATE_AMOUNTS.map(a =>
+  const availableAmounts = box.hasAttribute("data-include-monthly-500") ? [...new Set([...DONATE_AMOUNTS, 500])] : DONATE_AMOUNTS;
+  amountsWrap.innerHTML = availableAmounts.map(a =>
     `<button type="button" class="donate-amt${a === amount ? " is-active" : ""}" data-amount="${a}">$${fmt(a)}</button>`
   ).join("");
 
