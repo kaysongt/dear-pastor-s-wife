@@ -26,6 +26,7 @@
   <meta property="og:url" content="https://dearpastorswife.org/partnership.html" />
   <meta name="twitter:card" content="summary_large_image" />
 
+  <link rel="stylesheet" href="custom-monthly.css" />
   <title>Partnership | Dear Pastor's Wife</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
   <link rel="alternate icon" type="image/png" href="assets/brand/logomark-tyrian.png" />
@@ -103,6 +104,24 @@
         <p class="donate-total" id="donateTotal" hidden></p>
         <a class="button primary donate-go" id="donateGo" href="#">Donate monthly</a>
         <p class="form-status" id="donateStatus" role="status" aria-live="polite"></p>
+        <!-- Leave hidden until the verified DPW endpoint is configured in the release. -->
+        <details class="custom-monthly" id="customMonthly" hidden>
+          <summary>Give another amount monthly</summary>
+          <form id="customMonthlyForm">
+            <label for="customMonthlyAmount">Monthly gift (USD)</label>
+            <input id="customMonthlyAmount" type="text" inputmode="decimal"
+                   autocomplete="off" maxlength="8" placeholder="75.00" required
+                   aria-describedby="customMonthlyHelp">
+            <p id="customMonthlyHelp">Enter $1 to $10,000. Choose how to pay on Stripe.</p>
+            <p>Already a monthly partner? <a href="mailto:connect@dearpastorswife.org">Contact DPW privately</a> to change your current gift.</p>
+            <label class="custom-monthly-confirm">
+              <input id="customMonthlyConfirm" type="checkbox" required>
+              <span>I’m starting a new monthly gift, not changing an existing one.</span>
+            </label>
+            <button class="button primary" id="customMonthlyGo" type="submit">Continue to Stripe</button>
+            <p id="customMonthlyStatus" role="status" aria-live="polite"></p>
+          </form>
+        </details>
         <div class="donate-methods" id="donateMethods" role="group" aria-label="Payment method">
           <button type="button" class="donate-method is-active" data-method="card">💳 Card &amp; wallets</button>
           <button type="button" class="donate-method" data-method="bank" id="donateBankBtn">🏦 Bank transfer (ACH)</button>
@@ -165,5 +184,6 @@
 
   <div data-chrome="footer"></div>
   <script src="script.js?v=20261205-500"></script>
+  <script src="custom-monthly.js" defer></script>
 </body>
 </html>

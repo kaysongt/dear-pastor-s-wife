@@ -1,0 +1,10 @@
+.custom-monthly[hidden] { display: none; }
+.custom-monthly { margin: 1rem 0; border-top: 1px solid var(--line, #e2d0d5); padding-top: .75rem; }
+.custom-monthly summary { cursor: pointer; font-weight: 600; color: var(--wine, #601938); padding: .5rem 0; }
+.custom-monthly form { display: grid; gap: .65rem; margin-top: .5rem; }
+.custom-monthly form > input { min-width: 0; width: 100%; border: 1px solid #a88291; border-radius: .5rem; padding: .7rem; font: inherit; }
+.custom-monthly label { font-weight: 600; }
+.custom-monthly p { margin: 0; font-size: .9rem; line-height: 1.45; }
+.custom-monthly-confirm { display: flex; gap: .6rem; align-items: flex-start; }
+.custom-monthly-confirm input { flex: none; margin-top: .32rem; }
+.custom-monthly :focus-visible { outline: 2px solid #601938; outline-offset: 3px; }

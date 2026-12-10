@@ -1,0 +1,4 @@
+project_id = "dpw-monthly"
+
+[functions.dpw-monthly]
+verify_jwt = false
