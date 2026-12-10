@@ -36,7 +36,7 @@ export function checkoutParams({cents}, product, identifier) {
 export function trustedCheckout(url) {
   try {
     const u = new URL(url);
-    return u.origin === 'https://checkout.stripe.com' && !u.username && !u.password && u.pathname.startsWith('/c/pay/');
+    return u.origin === 'https://checkout.stripe.com' && !u.username && !u.password && /^\/(?:c|g)\/pay\/cs_(?:test|live)_[A-Za-z0-9]+$/.test(u.pathname);
   } catch { return false; }
 }
 

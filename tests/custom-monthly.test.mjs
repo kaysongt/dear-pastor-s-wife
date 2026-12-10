@@ -23,7 +23,9 @@ test('uses USD monthly and preserves exact checkout amount; no fee markup',()=>{
  assert.equal(p.success_url,'https://dearpastorswife.org/partnership.html?monthly_checkout=returned#give');
 });
 test('allows only Stripe-hosted checkout',()=>{
- assert.equal(trustedCheckout('https://checkout.stripe.com/c/pay/cs_test_example'),true);
+ assert.equal(trustedCheckout('https://checkout.stripe.com/c/pay/cs_test_example123'),true);
+ assert.equal(trustedCheckout('https://checkout.stripe.com/g/pay/cs_test_example123#fixture'),true);
+ assert.equal(trustedCheckout('https://checkout.stripe.com/g/pay/not-a-session'),false);
  for(const u of ['https://checkout.stripe.com.evil.test/c/pay/x','https://checkout.stripe.com@evil.test/c/pay/x','http://checkout.stripe.com/c/pay/x','https://checkout.stripe.com/elsewhere',null]) assert.equal(trustedCheckout(u),false);
 });
 test('isolates qualifying initial and renewal invoices and ignores unrelated/pending',()=>{

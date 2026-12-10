@@ -44,7 +44,7 @@
       if (!request.ok) throw new Error('Checkout unavailable');
       const result = await request.json();
       const u = new URL(result.url);
-      if (u.origin !== 'https://checkout.stripe.com' || !u.pathname.startsWith('/c/pay/')) throw new Error('Invalid checkout URL');
+      if (u.origin !== 'https://checkout.stripe.com' || !/^\/(?:c|g)\/pay\/cs_(?:test|live)_[A-Za-z0-9]+$/.test(u.pathname)) throw new Error('Invalid checkout URL');
       location.assign(u.href);
     } catch {
       status.textContent = 'Could not open checkout. Try again or choose a preset amount.';
