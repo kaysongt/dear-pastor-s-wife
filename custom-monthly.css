@@ -8,3 +8,14 @@
 .custom-monthly-confirm { display: flex; gap: .6rem; align-items: flex-start; }
 .custom-monthly-confirm input { flex: none; margin-top: .32rem; }
 .custom-monthly :focus-visible { outline: 2px solid #601938; outline-offset: 3px; }
+
+#donateBox [hidden], #bookingForm[hidden], #newsletterForm[hidden] {display:none!important}
+#donateBox {min-width:0; margin-top:0; position:static}
+#donateBox .donate-freq {grid-template-columns:1fr}
+#donateBox :focus-visible {outline:3px solid var(--wine);outline-offset:3px}
+#manageGift h2 {font-size:1.4rem}
+#manageGift p {margin:.9rem 0}
+#manageGift form {display:grid;gap:.8rem;margin-top:1rem}
+#manageGift input,#manageGift select {display:block;width:100%;padding:.65rem;font:inherit;border:1px solid var(--wine);border-radius:.5rem}
+#manageGift .button {white-space:normal}
+@media(max-width:900px){#donateBox {order:3}.partner-give .partner-photo {order:4}}

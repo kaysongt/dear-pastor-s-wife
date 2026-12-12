@@ -426,6 +426,7 @@ function takeRegistration(slug) {
 
 // Resource library. type: book | download | video | article. status: current | archived.
 const RESOURCES = [
+  { type: "book", status: "current", title: "Delivered from Opinions", desc: "Digital devotional · $7.99 USD", comingSoon: true },
   { type: "video", status: "current", title: "Opinions — Episode 1", desc: "Delivered from Opinions: The Truth That Sets You Free. Watch Pastor May Ijisesan in the first episode of the Dear Pastor’s Wife series.", cta: "Watch the episode", link: "opinions-episode-1.html" },
   { type: "book", status: "current", title: "The Alchemy of Worth", desc: "A 30-day devotional for women in ministry. Explore Scripture, reflection and practical steps for breaking the cycle of shame.", cta: "Explore the devotional", link: "the-alchemy-of-worth.html" },
   { type: "book", status: "current", title: "Dear Pastor's Wife (The Book)", desc: "Biblical wisdom and honest encouragement for women in ministry life.", cta: "Get it on Amazon", link: "https://www.amazon.com/Dear-Pastors-Wife-May-Ijisesan-ebook/dp/B09TQ2G8PJ" },
@@ -660,7 +661,7 @@ function renderResources() {
   });
 
   resourceGrid.innerHTML = list.map(r => {
-    const isHttp = r.link.startsWith("http");
+    const isHttp = r.link?.startsWith("http");
     const attrs = r.download ? 'download' : (isHttp ? 'target="_blank" rel="noopener"' : "");
     return `
     <article class="resource-card reveal">
@@ -670,7 +671,7 @@ function renderResources() {
       </div>
       <h3>${r.title}</h3>
       <p>${r.desc}</p>
-      <a href="${r.link}" ${attrs}>${r.cta} →</a>
+      ${r.comingSoon ? "<strong>Coming soon</strong>" : `<a href="${r.link}" ${attrs}>${r.cta} →</a>`}
     </article>`;
   }).join("");
 
@@ -890,24 +891,29 @@ function initDonateWidget() {
   ).join("");
 
   const paintAmounts = () => $$(".donate-amt", box).forEach(b =>
-    b.classList.toggle("is-active", Number(b.dataset.amount) === amount));
+    { const chosen = Number(b.dataset.amount) === amount; b.classList.toggle("is-active", chosen); b.setAttribute("aria-pressed", String(chosen)); });
 
   const refresh = () => {
-    const isOnce = freq === "once";
-    amountsWrap.hidden = isOnce;
-    if (onceNote) onceNote.hidden = !isOnce;
-    // One-time gifts render as the embedded Stripe Buy Button (handles its
+    const manage = freq === "manage";
+    const hideMonthly = freq !== "monthly";
+    const panel = $("#manageGift", box);
+    if (panel) panel.hidden = !manage;
+    const note = $(".donate-note", box);
+    if (note) note.hidden = manage;
+    amountsWrap.hidden = hideMonthly;
+    if (onceNote) onceNote.hidden = freq !== "once";
+    // One-time gifts use the existing Stripe Payment Link (handles its
     // own amount entry + payment method choice, ACH included), so the
     // custom Donate button and card/bank toggle only apply to monthly.
-    if (onceEmbed) onceEmbed.hidden = !isOnce;
-    goBtn.hidden = isOnce;
-    if (methodsWrap) methodsWrap.hidden = isOnce;
+    if (onceEmbed) onceEmbed.hidden = freq !== "once";
+    goBtn.hidden = hideMonthly;
+    if (methodsWrap) methodsWrap.hidden = hideMonthly;
     // Fee-coverage estimate needs a known amount; one-time gifts are entered
     // on Stripe's own page, so there's nothing accurate to show here.
-    if (feeLabel) feeLabel.hidden = isOnce;
-    if (totalLine && isOnce) totalLine.hidden = true;
+    if (feeLabel) feeLabel.hidden = hideMonthly;
+    if (totalLine && hideMonthly) totalLine.hidden = true;
 
-    if (!isOnce) {
+    if (!hideMonthly) {
       const fee = feeFor(amount);
       if (feeAmtLabel) feeAmtLabel.textContent = `$${fee.toFixed(2)} (fee)`;
       const cover = feeCheck && feeCheck.checked;
@@ -928,6 +934,7 @@ function initDonateWidget() {
     if (status) status.textContent = "";
   };
 
+  paintAmounts();
   // Frequency toggle
   $$(".donate-freq-btn", box).forEach(btn => {
     btn.addEventListener("click", () => {
@@ -935,7 +942,7 @@ function initDonateWidget() {
       $$(".donate-freq-btn", box).forEach(b => {
         const on = b === btn;
         b.classList.toggle("is-active", on);
-        b.setAttribute("aria-selected", String(on));
+        b.setAttribute(b.hasAttribute("aria-pressed") ? "aria-pressed" : "aria-selected", String(on));
       });
       refresh();
     });
@@ -993,11 +1000,7 @@ function renderTiers() {
 }
 
 /* ---------- FORMS (wired to systeme.io) ---------- */
-// Every form funnels its contact into the systeme.io CRM via the opt-in
-// endpoint above. systeme.io's opt-in only stores contact fields, so first
-// name + email are what lands in the CRM; extra fields a form collects
-// (newsletter track, booking message, event slug, …) are logged locally for
-// now and will need the systeme.io API (server-side) to be stored per-contact.
+// Legacy opt-ins only. Booking and newsletter use pilot-ui.js.
 async function sendToCrm(formId, data, opts = {}) {
   if (!CONFIG.crm.endpoint) {
     // Demo mode: no CRM endpoint configured yet.
@@ -1040,7 +1043,6 @@ async function sendToCrm(formId, data, opts = {}) {
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify(payload),
     });
-    console.log(`[${formId}] contact sent to systeme.io CRM`, { form: formId, entityId, endpoint, ...data });
     return true;
   } catch (err) {
     console.error(`[${formId}] CRM submission failed`, err);
@@ -1069,10 +1071,8 @@ function handleForm(formId, statusId, successMsg) {
   });
 }
 
-handleForm("newsletterForm", "newsletterStatus", "You're in! Watch your inbox for a welcome note. 💛");
 handleForm("stayInformedForm", "stayInformedStatus", "Thank you for joining our mailing list. Look out for news about future DPW events.");
 handleForm("contactForm", "contactStatus", "Thank you. Your message is on its way and we'll be in touch soon.");
-handleForm("bookingForm", "bookingStatus", "Thank you! Your booking request is in and the team will follow up by email.");
 
 /* ---------- ADD-TO-CALENDAR DROPDOWN (delegated) ---------- */
 function closeCalMenus(except) {

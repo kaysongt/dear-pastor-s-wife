@@ -13,7 +13,7 @@ async function check(ready) {
   w.IntersectionObserver=class {observe(){} disconnect(){}};
   const calls=[];
   w.fetch=async (url, opts)=>{calls.push([String(url),JSON.parse(opts.body)]);return {ok:false}};
-  if (ready) sel('#customMonthly').dataset.endpoint='https://example.test/functions/v1/dpw-monthly/checkout';
+  if (ready) sel('#customMonthly').dataset.endpoint='https://dearpastorswife.org/functions/v1/dpw-monthly/checkout';
   w.eval(read('script.js'));
   w.eval(read('custom-monthly.js'));
   assert.equal(sel('#customMonthly').hidden,!ready);
