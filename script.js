@@ -427,6 +427,7 @@ function takeRegistration(slug) {
 // Resource library. type: book | download | video | article. status: current | archived.
 const RESOURCES = [
   { type: "video", status: "current", title: "Opinions — Episode 1", desc: "Delivered from Opinions: The Truth That Sets You Free. Watch Pastor May Ijisesan in the first episode of the Dear Pastor’s Wife series.", cta: "Watch the episode", link: "opinions-episode-1.html" },
+  { type: "book", status: "current", title: "Delivered from Opinions", desc: "A new digital devotional from Dear Pastor’s Wife. $7.99 USD when available.", comingSoon: true },
   { type: "book", status: "current", title: "The Alchemy of Worth", desc: "A 30-day devotional for women in ministry. Explore Scripture, reflection and practical steps for breaking the cycle of shame.", cta: "Explore the devotional", link: "the-alchemy-of-worth.html" },
   { type: "book", status: "current", title: "Dear Pastor's Wife (The Book)", desc: "Biblical wisdom and honest encouragement for women in ministry life.", cta: "Get it on Amazon", link: "https://www.amazon.com/Dear-Pastors-Wife-May-Ijisesan-ebook/dp/B09TQ2G8PJ" },
   { type: "video", status: "current", title: "Weekly Encouragement on YouTube", desc: "New teaching, Q&A, and real talk for ministry women every week.", cta: "Watch on YouTube", link: "https://www.youtube.com/@DearPastorsWife" },
@@ -660,7 +661,7 @@ function renderResources() {
   });
 
   resourceGrid.innerHTML = list.map(r => {
-    const isHttp = r.link.startsWith("http");
+    const isHttp = r.link?.startsWith("http");
     const attrs = r.download ? 'download' : (isHttp ? 'target="_blank" rel="noopener"' : "");
     return `
     <article class="resource-card reveal">
@@ -670,7 +671,7 @@ function renderResources() {
       </div>
       <h3>${r.title}</h3>
       <p>${r.desc}</p>
-      <a href="${r.link}" ${attrs}>${r.cta} →</a>
+      ${r.comingSoon ? '<span class="resource-archived-tag">Coming soon</span>' : `<a href="${r.link}" ${attrs}>${r.cta} →</a>`}
     </article>`;
   }).join("");
 
