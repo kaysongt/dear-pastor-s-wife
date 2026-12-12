@@ -52,6 +52,7 @@
     "sameAs": ["https://www.youtube.com/@DearPastorsWife"]
   }
   </script>
+  <style>#bookingForm[hidden], #newsletterForm[hidden]{display:none!important}</style>
 </head>
 <body data-page="home">
   <div data-chrome="top"></div>
@@ -280,11 +281,12 @@
           <h2>Get the right updates for you.</h2>
           <p>Choose your track and we'll send what actually serves you, nothing more.</p>
         </div>
-        <form class="newsletter-form" id="newsletterForm" novalidate>
+        <p id="newsletterFallback">For help joining the newsletter, <a href="mailto:connect@dearpastorswife.org">email DPW</a> with your choice of Heart-to-heart or Vision and events.</p>
+        <form class="newsletter-form" id="newsletterForm" method="post" hidden>
           <fieldset class="track-select">
             <legend>I'd like to receive…</legend>
             <label class="radio-pill">
-              <input type="radio" name="track" value="ministry" checked />
+              <input type="radio" name="track" value="ministry" required />
               <span><strong>Heart-to-heart</strong><small>Encouragement and resources for ministry</small></span>
             </label>
             <label class="radio-pill">
@@ -370,6 +372,7 @@
   </main>
 
   <div data-chrome="footer"></div>
-  <script src="script.js?v=20261127-1"></script>
+  <script src="script.js?v=20261211-1"></script>
+  <script src="pilot-ui.js"></script>
 </body>
 </html>

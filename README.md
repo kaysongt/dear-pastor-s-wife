@@ -46,7 +46,8 @@ npx --yes serve -l 4173
 
 ## Live integrations (`script.js` → `CONFIG`)
 
-- **systeme.io (CRM):** newsletter and other general forms post to
+- **Pilot PR #7:** see [private integrations and release gates](supabase/DPW-MONTHLY.md). Homepage segmentation and booking intake stay disabled until verified.
+- **systeme.io (CRM):** legacy general forms post to
   `newsletter.dearpastorswife.org` with the default opt-in entity. Per-event
   registrations can use a dedicated funnel via `CONFIG.crm.eventOptins` (submit
   button entity id) and `CONFIG.crm.eventEndpoints` (that funnel's public opt-in

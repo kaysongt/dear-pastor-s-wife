@@ -25,6 +25,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700;9..144,800;9..144,900&family=Jost:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <style>#bookingForm[hidden], #newsletterForm[hidden]{display:none!important}</style>
 </head>
 <body data-page="booking">
   <div data-chrome="top"></div>
@@ -43,9 +44,11 @@
           <h2>She doesn't stay on the surface.</h2>
           <img class="bookings-photo" src="assets/speaking.jpg" alt="May Ijisesan speaking at a ministry gathering" loading="lazy" />
           <p>May is a sought-after speaker at women's conferences and ministry gatherings, and those who have heard her will tell you: she doesn't stay on the surface. With disarming honesty, she makes room for women to face the fears and insecurities they've carried in silence, then challenges them to move. Not just to feel something, but to do something: to confront what's held them back and step into who God has called them to be. Women leave not just inspired, but changed.</p>
+          <p>Please email your name, organisation, event name, date and message to our bookings team.</p>
           <p class="email-line"><a href="mailto:bookings@dearpastorswife.org">bookings@dearpastorswife.org</a></p>
         </div>
-        <form id="bookingForm" novalidate>
+        <form id="bookingForm" method="post" hidden>
+          <label>Reply email <input name="email" type="email" autocomplete="email" required /></label>
           <label>Your name <input name="name" type="text" placeholder="Full name" required /></label>
           <label>Organization / church <input name="organization" type="text" placeholder="Where you're inviting her" required /></label>
           <label>Event name <input name="event" type="text" placeholder="What's the event called?" required /></label>
@@ -59,6 +62,7 @@
   </main>
 
   <div data-chrome="footer"></div>
-  <script src="script.js?v=20261127-1"></script>
+  <script src="script.js?v=20261211-1"></script>
+  <script src="pilot-ui.js"></script>
 </body>
 </html>
