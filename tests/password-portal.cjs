@@ -24,6 +24,7 @@ async function gates() {
   let p = page('https://dearpastorswife.org/partner-sign-in.html');
   p.run();
   assert(p.id('dpw-password-portal').hidden, 'unconfigured page stays closed');
+  assert.equal(p.id('dpw-partner-login').querySelector('button').disabled, true, 'unconfigured sign-in stays disabled');
   assert(!p.id('dpw-portal-unavailable').hidden);
   p = page('https://dearpastorswife.org/partner-sign-in.html', localhost);
   p.run();
@@ -59,6 +60,7 @@ async function signInAndChange() {
   p.run();
   const password=id('dpw-partner-password');
   assert(!id('dpw-partner-login').hidden && !id('dpw-partner-forgot-toggle').hidden);
+  assert.equal(id('dpw-partner-login').querySelector('button').disabled, false, 'configured sign-in can be clicked');
   id('dpw-partner-email').value='partner@example.org';
   password.value='synthetic password';
   submit('dpw-partner-login'); await settle();
