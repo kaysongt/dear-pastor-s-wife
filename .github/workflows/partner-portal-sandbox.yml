@@ -1,9 +1,10 @@
-# Manual only: push a tag named portal-sandbox-<anything> (works from this branch before merge). Runs the partner portal end to end on a throwaway runner: local Supabase (Docker)
-# with Mailpit, DPW's Stripe SANDBOX with a new test clock, fictional partners, headless Chromium.
-# Secrets live in the "dpw-sandbox" environment; the run rejects any live key.
+# Partner portal sandbox test. Runs only when a tag named portal-sandbox-<n> is pushed; the
+# dpw-sandbox environment accepts only those tags, so its secrets never reach any other ref.
+# Throwaway runner: local Supabase (Docker) with Mailpit, DPW's Stripe SANDBOX on a new test clock,
+# fictional @example.com partners, headless Chromium. Live keys are rejected by the test itself.
+# Logs are public: nothing here prints keys, tokens, email links or request headers.
 name: Partner portal sandbox test
 on:
-  workflow_dispatch:
   push:
     tags: ["portal-sandbox-*"]
 permissions:
@@ -19,27 +20,32 @@ jobs:
     env:
       NODE_PATH: ${{ github.workspace }}/../deps/node_modules
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
         with:
           version: latest
       - name: Test dependencies (outside the web root)
         run: |
-          npm install --no-save --prefix ../deps jsdom@29.1.1 stripe@23.2.0 playwright@1.66.0 @electric-sql/pglite@0.6.3
-          npx --prefix ../deps playwright install --with-deps chromium
+          npm install --no-save --no-fund --no-audit --prefix ../deps jsdom@29.1.1 stripe@23.2.0 playwright@1.66.0 @electric-sql/pglite@0.6.3 >/dev/null
+          npx --prefix ../deps playwright install --with-deps chromium >/dev/null
       - name: Offline checks
         run: |
           node tests/password-portal.cjs
           node --test tests/portal-core.test.mjs
           node tests/site-audit.cjs
       - name: Start local Supabase (Auth, REST, Edge Functions, Mailpit)
-        run: supabase start -x realtime,storage-api,imgproxy,studio,postgres-meta,logflare,vector,supavisor
-      - name: Sandbox fixtures (test clock + fictional partners)
+        # Output holds the throwaway local keys: keep it out of the public log.
+        run: |
+          if ! supabase start -x realtime,storage-api,imgproxy,studio,postgres-meta,logflare,vector,supavisor > "$RUNNER_TEMP/start.log" 2>&1; then
+            grep -viE 'key|secret|jwt|token|password' "$RUNNER_TEMP/start.log" | tail -40; exit 1
+          fi
+          echo "Local Supabase started."
+      - name: Sandbox fixtures and portal-key permission check
         env:
           DPW_SETUP_KEY: ${{ secrets.DPW_SETUP_KEY }}
           DPW_PORTAL_TEST_KEY: ${{ secrets.DPW_PORTAL_TEST_KEY }}
@@ -51,18 +57,25 @@ jobs:
           nohup supabase functions serve --env-file supabase/functions/.env.local > "$RUNNER_TEMP/fn.log" 2>&1 &
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: http://127.0.0.1:8787' http://127.0.0.1:54321/functions/v1/dpw-password-portal || true)
-            [ "$code" = "204" ] && exit 0
+            if [ "$code" = "204" ]; then echo "Function ready."; exit 0; fi
             sleep 2
           done
-          echo "Function did not start"; tail -50 "$RUNNER_TEMP/fn.log"; exit 1
-      - name: End-to-end sandbox run (sign-in, reset, isolation, races, paid renewal)
+          echo "Function did not start."; exit 1
+      - name: End-to-end sandbox run (invite, reset, isolation, races, staff review, paid renewal)
         env:
           DPW_SETUP_KEY: ${{ secrets.DPW_SETUP_KEY }}
           DPW_SANDBOX_ACCOUNT: ${{ vars.DPW_SANDBOX_ACCOUNT }}
         run: node tests/portal-integration.mjs run
-      - name: Function log on failure
+      - name: Function log on failure (scrubbed)
         if: failure()
-        run: tail -100 "$RUNNER_TEMP/fn.log" || true
-      - name: Remove the local env file
+        run: |
+          [ -f "$RUNNER_TEMP/fn.log" ] || exit 0
+          tail -80 "$RUNNER_TEMP/fn.log" | sed -E \
+            -e 's/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9]+/[stripe-key]/g' \
+            -e 's/\bsb_(secret|publishable)_[A-Za-z0-9_-]+/[supabase-key]/g' \
+            -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/[jwt]/g' \
+            -e 's/(token_hash=|[Aa]uthorization:? *|Bearer +)[^ &"]+/\1[redacted]/g' \
+            -e 's/[A-Za-z0-9._%+-]+@example\.com/[fictional-email]/g'
+      - name: Remove local secrets
         if: always()
-        run: rm -f supabase/functions/.env.local
+        run: rm -f supabase/functions/.env.local supabase/.temp/portal-fixture.json

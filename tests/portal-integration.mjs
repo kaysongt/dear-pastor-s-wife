@@ -7,12 +7,13 @@
 //   node tests/portal-integration.mjs setup     # Stripe clock + fictional partners, writes local env
 //   supabase functions serve --env-file supabase/functions/.env.local   (separate terminal)
 //   node tests/portal-integration.mjs run       # everything below, then advances the clock
-//   node tests/portal-integration.mjs cleanup   # deletes the test clock (and its fixtures)
+//   node tests/portal-integration.mjs cleanup [clock_id]  # deletes the test clock and its fixtures
 //
 // Secrets come from the environment (CI secret store or the shell), never from source:
 //   DPW_SETUP_KEY        sandbox key able to create test clocks, customers and subscriptions
 //   DPW_PORTAL_TEST_KEY  the function's restricted sandbox key (rk_test_…)
-//   DPW_SANDBOX_ACCOUNT  acct_… of DPW's Stripe sandbox (checked against both keys)
+//   DPW_SANDBOX_ACCOUNT  acct_… of DPW's Stripe sandbox (the setup key must belong to it; the
+//                        portal key must read the fixtures the setup key creates there)
 //   DPW_PRODUCTS         the sandbox monthly-giving product (prod_…)
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -42,24 +43,42 @@ function stripeFor(key, label) {
   return new Stripe(key, { apiVersion: '2026-11-18.endive', maxNetworkRetries: 2 });
 }
 async function checkAccount(s, label) {
+  assert.match(env.DPW_SANDBOX_ACCOUNT ?? '', /^acct_[A-Za-z0-9]+$/, 'DPW_SANDBOX_ACCOUNT must be an acct_ ID');
   const a = await s.accounts.retrieve(null);
   assert.equal(a.id, env.DPW_SANDBOX_ACCOUNT, `${label} belongs to a different Stripe account`);
+}
+// Runs one call with the portal key and reports whether Stripe allowed it.
+async function allowed(call) {
+  try { await call(); return true; } catch (e) {
+    if (e?.type === 'StripePermissionError' || e?.statusCode === 403) return false;
+    throw e;
+  }
 }
 
 async function setup() {
   const s = stripeFor(env.DPW_SETUP_KEY, 'DPW_SETUP_KEY');
-  assert.match(env.DPW_PORTAL_TEST_KEY ?? '', /^rk_test_/, 'DPW_PORTAL_TEST_KEY must be a restricted sandbox key');
+  assert.match(env.DPW_PORTAL_TEST_KEY ?? '', /^rk_test_/, 'DPW_PORTAL_TEST_KEY must be a restricted sandbox key (rk_test_)');
+  const portal = stripeFor(env.DPW_PORTAL_TEST_KEY, 'DPW_PORTAL_TEST_KEY');
   await checkAccount(s, 'DPW_SETUP_KEY');
-  await checkAccount(stripeFor(env.DPW_PORTAL_TEST_KEY, 'DPW_PORTAL_TEST_KEY'), 'DPW_PORTAL_TEST_KEY');
-  const product = env.DPW_PRODUCTS.split(',')[0];
-  const p = await s.products.retrieve(product);
-  assert(!p.livemode && p.active, 'product must be an active sandbox product');
+  const products = (env.DPW_PRODUCTS ?? '').split(',').filter(Boolean);
+  assert(products.length && products.every((id) => /^prod_[A-Za-z0-9]+$/.test(id)), 'DPW_PRODUCTS must list prod_ IDs');
+  for (const id of products) {
+    const p = await s.products.retrieve(id);
+    assert(!p.livemode && p.active, `${id} must be an active sandbox product`);
+    const monthly = await s.prices.list({ product: id, active: true, type: 'recurring', limit: 100 });
+    assert(monthly.data.some((x) => x.currency === 'usd' && x.recurring?.interval === 'month'), `${id} has no active monthly USD price`);
+  }
+  const product = products[0];
+  // A throwaway product for partner D only: archiving it later makes Stripe refuse D's change
+  // after the portal has claimed it, which is a genuinely uncertain outcome.
+  const fixtureProduct = (await s.products.create({ name: 'DPW portal fixture (delete with clock)', metadata: { dpw_fixture: 'portal-sandbox' } })).id;
   const clock = await s.testHelpers.testClocks.create({
     frozen_time: Math.floor(Date.now() / 1000),
     name: 'DPW portal ' + new Date().toISOString().slice(0, 16),
   });
   const partners = {};
-  for (const [name, cents] of [['a', 10000], ['b', 5000]]) {
+  // a and b are the partners under test; c is a throwaway used only to try the portal key's write.
+  for (const [name, cents] of [['a', 10000], ['b', 5000], ['c', 4000], ['d', 6000]]) {
     const email = `dpw-portal-${name}-${randomBytes(4).toString('hex')}@example.com`;
     const customer = await s.customers.create({
       email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: clock.id,
@@ -68,22 +87,57 @@ async function setup() {
     });
     const sub = await s.subscriptions.create({
       customer: customer.id,
-      items: [{ quantity: 1, price_data: { product, currency: 'usd', unit_amount: cents, recurring: { interval: 'month' } } }],
+      items: [{ quantity: 1, price_data: { product: name === 'd' ? fixtureProduct : product, currency: 'usd', unit_amount: cents, recurring: { interval: 'month' } } }],
       payment_behavior: 'error_if_incomplete',
       metadata: { source: 'dpw_custom_monthly_v1', dpw_fixture: 'portal-sandbox' },
     });
     assert.equal(sub.status, 'active');
-    partners[name] = { email, customer: customer.id, subscription: sub.id, cents, first_invoice: sub.latest_invoice };
+    partners[name] = { email, customer: customer.id, subscription: sub.id, item: sub.items.data[0].id, cents, first_invoice: sub.latest_invoice };
   }
+  // ---- Portal key: exactly the calls the function makes must work; anything broader must not. ----
+  const C = partners.c;
+  const needed = {
+    'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(clock.id),
+    'GET customer (Customers: Read)': () => portal.customers.retrieve(C.customer),
+    'GET customers by email + test_clock (Customers: Read)': () => portal.customers.list({ email: C.email, test_clock: clock.id, limit: 2 }),
+    'GET subscriptions + latest_invoice (Subscriptions: Read, Invoices: Read)': () =>
+      portal.subscriptions.list({ customer: C.customer, status: 'all', limit: 100, expand: ['data.latest_invoice'] }),
+    'POST subscription item price, no proration (Subscriptions: Write)': () => portal.subscriptions.update(C.subscription, {
+      items: [{ id: C.item, quantity: 1, price_data: { product, currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, unit_amount: 4500 } }],
+      proration_behavior: 'none', metadata: { dpw_portal_change: 'preflight' },
+    }, { idempotencyKey: 'dpw-preflight-' + clock.id }),
+  };
+  const refused = {
+    'create a customer': () => portal.customers.create({ email: 'never@example.com' }),
+    'create a payment': () => portal.paymentIntents.create({ amount: 100, currency: 'usd' }),
+    'create a refund': () => portal.refunds.create({ charge: 'ch_none' }),
+    'advance a test clock': () => portal.testHelpers.testClocks.advance(clock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
+    'list payment methods': () => portal.paymentMethods.list({ customer: C.customer }),
+    'list charges': () => portal.charges.list({ limit: 1 }),
+  };
+  const report = [];
+  for (const [name, call] of Object.entries(needed)) report.push([name, await allowed(call) ? 'allowed' : 'MISSING']);
+  for (const [name, call] of Object.entries(refused)) {
+    let ok;
+    // Stripe checks permissions before validating, so any non-permission error means the key got through.
+    try { ok = await allowed(call); } catch { ok = true; }
+    report.push(['must not ' + name, ok ? 'TOO BROAD' : 'refused']);
+  }
+  for (const [name, state] of report) console.log(`portal key: ${state.padEnd(9)} ${name}`);
+  assert(report.every(([, state]) => state === 'allowed' || state === 'refused'), 'DPW_PORTAL_TEST_KEY permissions need changing (see lines above)');
+  const cAfter = await s.subscriptions.retrieve(C.subscription);
+  assert.equal(cAfter.items.data[0].price.unit_amount, 4500);
+  assert.equal(cAfter.latest_invoice, C.first_invoice, 'the write created no invoice');
+  delete partners.c;
+
   await mkdir(new URL('../supabase/.temp/', import.meta.url), { recursive: true });
-  await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, partners }, null, 2));
+  await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, fixtureProduct, partners }, null, 2));
   // The clock ID reaches the function only through this trusted server-side configuration.
   await writeFile(ENV_FILE, [
     'DPW_PASSWORD_PORTAL=sandbox', 'DPW_LOCAL_TEST=1', `DPW_PORTAL_ORIGIN=${SITE}`,
-    `DPW_PORTAL_TEST_KEY=${env.DPW_PORTAL_TEST_KEY}`, `DPW_SANDBOX_ACCOUNT=${env.DPW_SANDBOX_ACCOUNT}`,
-    `DPW_PRODUCTS=${product}`, `DPW_TEST_CLOCK=${clock.id}`,
+    `DPW_PORTAL_TEST_KEY=${env.DPW_PORTAL_TEST_KEY}`, `DPW_PRODUCTS=${[...products, fixtureProduct].join(',')}`, `DPW_TEST_CLOCK=${clock.id}`,
   ].join('\n') + '\n');
-  console.log(`Sandbox ready: clock ${clock.id}, partners A $100 and B $50 (fictional). Start the function, then run.`);
+  console.log(`Sandbox ready: clock ${clock.id}, fictional partners A $100 and B $50. Start the function, then run.`);
 }
 
 function supabaseStatus() {
@@ -155,9 +209,9 @@ async function run() {
   const browser = await chromium.launch({ channel: env.PW_CHANNEL || undefined });
   try {
     // ---- Provision: staff invite verified partners; staff identity is separate ----------------
-    const A = fx.partners.a, B = fx.partners.b;
+    const A = fx.partners.a, B = fx.partners.b, D = fx.partners.d;
     const invited = {};
-    for (const p of [A, B]) {
+    for (const p of [A, B, D]) {
       const since = Date.now();
       const r = await admin('/auth/v1/invite', { method: 'POST', body: JSON.stringify({ email: p.email }) });
       assert.equal(r.status, 200, 'staff invite');
@@ -185,8 +239,8 @@ async function run() {
       await page.waitForFunction(() => /password is set|couldn’t set your password/.test(document.getElementById('dpw-partner-status').textContent));
       return page.textContent('#dpw-partner-status');
     }
-    const ctxA = await browser.newContext(), ctxB = await browser.newContext();
-    for (const [p, ctx] of [[A, ctxA], [B, ctxB]]) {
+    const ctxA = await browser.newContext(), ctxB = await browser.newContext(), ctxD = await browser.newContext();
+    for (const [p, ctx] of [[A, ctxA], [B, ctxB], [D, ctxD]]) {
       const link = linkIn(await mailTo(p.email, /partner account/, invited[p.email].since));
       p.password = secret();
       const page = await ctx.newPage();
@@ -263,7 +317,7 @@ async function run() {
     assert.equal(changesA, 'scheduled|1', 'exactly one applied change recorded');
     assert.match(await signIn(tab1, A.email, A.password), /will be \$250\.00/);
     assert(await tab1.isHidden('#dpw-partner-change'));
-    pass('one change', 'double-click, second tab and lost reply → one $250 update, same subscription/item, no invoice today');
+    pass('one change', `double-click, second tab and lost reply → one $250 update; before ${A.subscription}/${subA0.items.data[0].id} $100, after ${subA1.id}/${subA1.items.data[0].id} $250; invoices still 1 (${A.first_invoice}); 0 pending items`);
 
     // ---- Account isolation -----------------------------------------------------------------
     const tokenB = await token(B.email, B.password);
@@ -289,7 +343,23 @@ async function run() {
     const subB = await s.subscriptions.retrieve(B.subscription);
     assert.equal(subB.items.data[0].price.unit_amount, 5000); assert(!subB.metadata.dpw_portal_change);
     assert.match(await signIn(tabB, B.email, B.password), /with the DPW team for review/);
-    pass('uncertain → review', 'applying row blocks further changes; Stripe untouched');
+    // Genuine: Stripe refuses D's change after the portal has claimed it (product archived meanwhile).
+    const tokenD = await token(D.email, D.password);
+    const qD = await fn(tokenD, { action: 'quote', amount: '90' });
+    assert.equal(qD.status, 200);
+    await s.products.update(fx.fixtureProduct, { active: false });
+    const cD = await fn(tokenD, { action: 'confirm', reference: qD.body.reference });
+    assert.deepEqual(cD, { status: 409, body: { review: true } }, 'failed Stripe write after the claim goes to review');
+    assert.equal(sql(`select state from public.dpw_changes where id='${qD.body.reference}'`), 'review');
+    assert.deepEqual(await fn(tokenD, { action: 'confirm', reference: qD.body.reference }), { status: 409, body: { review: true } }, 'retry blocked');
+    await s.products.update(fx.fixtureProduct, { active: true });
+    const qD2 = await fn(tokenD, { action: 'quote', amount: '95' });
+    assert.notEqual((await fn(tokenD, { action: 'confirm', reference: qD2.body.reference })).status, 200, 'no new change while one is in review');
+    assert.equal((await fn(tokenD, { action: 'overview' })).body.review, true);
+    const subD = await s.subscriptions.retrieve(D.subscription);
+    assert.equal(subD.items.data[0].price.unit_amount, 6000); assert(!subD.metadata.dpw_portal_change);
+    await s.products.update(fx.fixtureProduct, { active: false });
+    pass('uncertain → review', 'simulated crash (B) and a real Stripe refusal after the claim (D) both land in review, block retries and new changes; Stripe unchanged');
 
     // ---- Sessions and staff separation -----------------------------------------------------------
     assert.equal((await fn(null, { action: 'overview' })).status, 401, 'no token');
@@ -350,28 +420,53 @@ async function run() {
     assert.deepEqual(piA.map((p) => p.amount).sort((a, b) => a - b), [10000, 25000], 'exactly two payments: $100 then $250');
     const subA2 = await s.subscriptions.retrieve(A.subscription);
     assert.equal(subA2.status, 'active'); assert.equal(subA2.items.data.length, 1);
+    assert.equal(subA2.items.data[0].id, subA0.items.data[0].id, 'same item after renewal');
     assert.equal((await s.subscriptions.list({ customer: A.customer, status: 'all' })).data.length, 1);
     const cycleB = (await s.invoices.list({ subscription: B.subscription, limit: 10 })).data.filter((i) => i.billing_reason === 'subscription_cycle');
     assert.equal(cycleB.length, 1); assert.equal(cycleB[0].amount_paid, 5000, "B's renewal unchanged at $50");
     const after = await signIn(tab1, A.email, A.password);
     assert.match(after, /Current monthly gift: \$250\.00/); assert.doesNotMatch(after, /will be/);
-    pass('renewal', `test clock → one paid $250 renewal (${cycleA[0].id}) on ${A.subscription}; B renewed at $50`);
+    pass('renewal', `test clock → one paid $250 renewal ${cycleA[0].id} on ${subA2.id}/${subA2.items.data[0].id} (unchanged IDs); payments $100 + $250 only; B ${B.subscription} renewed at $50 (${cycleB[0].id})`);
   } finally {
     await browser.close();
     server.close();
+  }
+  if (env.GITHUB_STEP_SUMMARY) {
+    const { appendFile } = await import('node:fs/promises');
+    await appendFile(env.GITHUB_STEP_SUMMARY, ['## Partner portal sandbox run', '', '| Result | Check | Evidence (sandbox IDs, fictional partners) |', '|---|---|---|',
+      ...results.map(([r, n, d]) => `| ${r} | ${n} | ${d.replace(/\|/g, '/')} |`), '', `Test clock: ${fx.clock}`, ''].join('\n'));
   }
   console.log(`\n${results.length} checks passed. Clock ${fx.clock} kept for review; delete it with: node tests/portal-integration.mjs cleanup`);
 }
 
 async function cleanup() {
-  const fx = JSON.parse(await readFile(FIXTURE, 'utf8'));
+  // Deleting the test clock deletes its fictional customers, subscriptions and invoices.
+  const id = process.argv[3] ?? JSON.parse(await readFile(FIXTURE, 'utf8')).clock;
+  assert.match(id ?? '', /^clock_[A-Za-z0-9]+$/, 'usage: cleanup <clock_id>');
   const s = stripeFor(env.DPW_SETUP_KEY, 'DPW_SETUP_KEY');
   await checkAccount(s, 'DPW_SETUP_KEY');
-  await s.testHelpers.testClocks.del(fx.clock);
-  console.log('Deleted test clock', fx.clock, 'and its fictional customers.');
+  const clock = await s.testHelpers.testClocks.retrieve(id);
+  assert(!clock.livemode && clock.name?.startsWith('DPW portal '), 'only DPW portal test clocks are deleted');
+  await s.testHelpers.testClocks.del(id);
+  console.log('Deleted test clock', id, 'and its fictional customers.');
 }
 
 const command = process.argv[2];
 const job = { setup, run, cleanup }[command];
 if (!job) { console.error('Usage: node tests/portal-integration.mjs setup|run|cleanup'); process.exit(2); }
-job().catch((error) => { console.error('FAIL', error); process.exitCode = 1; });
+// Logs are public: print only a scrubbed message, never request/response objects or headers.
+function scrub(text) {
+  return String(text)
+    .replace(/\b(?:sk|rk|pk)_(?:test|live)_[A-Za-z0-9]+/g, '[stripe-key]')
+    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[supabase-key]')
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[jwt]')
+    .replace(/(token_hash=|access_token=|refresh_token=|Bearer\s+)[^&\s"']+/gi, '$1[redacted]')
+    .replace(/(password\W{1,3})[^\s,"'}]+/gi, '$1[redacted]');
+}
+job().catch((error) => {
+  console.error('FAIL', scrub(error?.message ?? error));
+  if (error?.requestId) console.error('Stripe request', error.requestId, error.type, error.code ?? '');
+  const where = String(error?.stack ?? '').split('\n').find((l) => l.includes('portal-integration.mjs'));
+  if (where) console.error(scrub(where.trim()));
+  process.exitCode = 1;
+});

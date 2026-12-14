@@ -10,7 +10,6 @@ const live = mode === 'live';
 const PRODUCTION_ORIGIN = 'https://dearpastorswife.org';
 const origin = env('DPW_PORTAL_ORIGIN');
 const key = live ? env('DPW_PORTAL_LIVE_KEY') : env('DPW_PORTAL_TEST_KEY');
-const account = live ? env('DPW_LIVE_ACCOUNT') : env('DPW_SANDBOX_ACCOUNT');
 // The sandbox test clock comes only from this trusted server configuration, never from a request.
 const clock = live ? null : env('DPW_TEST_CLOCK') || null;
 const localTest = mode === 'sandbox' && env('DPW_LOCAL_TEST') === '1';
@@ -21,7 +20,6 @@ const originOk = live
     (localTest && /^http:\/\/(?:127\.0\.0\.1|localhost):\d{2,5}$/.test(origin));
 const enabled =
   (live ? /^rk_live_/.test(key) : mode === 'sandbox' && /^rk_test_/.test(key)) &&
-  /^acct_[A-Za-z0-9]+$/.test(account) &&
   (clock === null || /^clock_[A-Za-z0-9]+$/.test(clock)) &&
   products.length > 0 &&
   originOk;
@@ -79,7 +77,8 @@ Deno.serve(async (req) => {
     const byEmail = requireData(await db.from('dpw_partners').select(fields).eq('email', email).limit(2));
     const rows = [...new Map([...byUser, ...byEmail].map((r) => [r.customer_id, r])).values()];
     check(rows.length === 1 && rows[0].verified && rows[0].user_id === user.id && rows[0].email === email);
-    check((await stripe.accounts.retrieve(null)).id === account);
+    // No account lookup: Stripe IDs are unique across accounts, so retrieving the staff-mapped
+    // customer with this key already proves the key belongs to DPW's account.
     const now = await stripeNow();
     const fresh = () => snapshot(stripe, user, rows, { products, live, clock, now });
     let size = 0;

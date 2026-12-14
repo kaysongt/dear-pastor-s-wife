@@ -38,7 +38,16 @@ deno check --no-lock supabase/functions/dpw-password-portal/index.ts
 
 End to end (`tests/portal-integration.mjs`): local Supabase in Docker with Mailpit, DPW's Stripe **sandbox** on a new test clock, two fictional `@example.com` partners ($100 and $50) and a staff identity, real browser. It checks invite → password setup (link works once), sign-in, $100 → $250 preview, double-click + second tab + lost confirmation (one update, same subscription item, no invoice today), partner B can't see or confirm A's change, an uncertain (`applying`) change blocks further changes and shows "with the DPW team", no/forged/signed-out/stale tokens and staff are refused, password reset via Mailpit (old password and old sessions stop working; unknown address gets no email), then advances the clock and requires exactly one **paid** $250 `subscription_cycle` invoice and exactly two payments ($100, $250) on the same subscription, with B renewing unchanged at $50.
 
-Either run it on GitHub's runner (Docker is available there): add environment `dpw-sandbox` with secrets `DPW_SETUP_KEY` and `DPW_PORTAL_TEST_KEY` and variables `DPW_SANDBOX_ACCOUNT` and `DPW_PRODUCTS`, then push a tag `portal-sandbox-<n>` (`.github/workflows/partner-portal-sandbox.yml`). Or locally with Docker:
+Run it on GitHub's runner (Docker is available there; nothing to install locally). The `dpw-sandbox` environment accepts only `portal-sandbox-*` tags and holds:
+
+| Name | Kind | Value |
+|---|---|---|
+| `DPW_SETUP_KEY` | secret | DPW sandbox secret key (`sk_test_…`) or a restricted sandbox key that can create/advance test clocks and create customers (with `pm_card_visa`), products and subscriptions, and read prices, invoices, invoice items and payment intents. Test fixtures only. |
+| `DPW_PORTAL_TEST_KEY` | secret | Restricted sandbox key (`rk_test_…`) for the function: **Customers: Read, Subscriptions: Write, Invoices: Read, Test clocks: Read**, everything else None. The setup step checks each exact call the function makes works, and that creating customers/payments/refunds, advancing clocks and reading payment methods or charges is refused. |
+| `DPW_SANDBOX_ACCOUNT` | variable | The sandbox's `acct_…` (the setup key must belong to it; the portal key must read what the setup key creates there). |
+| `DPW_PRODUCTS` | variable | The sandbox's active monthly-giving `prod_…` (must have an active monthly USD price). |
+
+Start a run by pushing a tag on the reviewed commit, e.g. `git tag portal-sandbox-1 <sha>; git push origin portal-sandbox-1`. The run summary lists every check with sandbox IDs; logs never print keys, tokens, email links or headers. Locally (with Docker):
 
 ```powershell
 supabase start
@@ -48,6 +57,8 @@ node tests/portal-integration.mjs run
 node tests/portal-integration.mjs cleanup    # deletes the test clock and its fictional data
 ```
 
+**Cleanup of fixtures.** Each run leaves one sandbox test clock named `DPW portal <date>` (holding the fictional customers, subscriptions and invoices) and one archived product `DPW portal fixture (delete with clock)`, so they can be inspected. Delete a clock with `node tests/portal-integration.mjs cleanup <clock_id>` (DPW_SETUP_KEY and DPW_SANDBOX_ACCOUNT set; it refuses anything that isn't a DPW portal test clock) or in the sandbox Dashboard under Billing → Test clocks. The archived fixture products can stay archived. Local Supabase data disappears with the runner.
+
 Localhost is allowed only in this test setup: `supabase/config.toml` (local stack only), the page CSP/backend injected by the test server, `DPW_LOCAL_TEST=1` with sandbox mode in the function. Production stays HTTPS-only and the function accepts only `https://dearpastorswife.org` in live mode.
 
 Real email: Mailpit proves the flow, not delivery. Before launch, configure DPW's sender as custom SMTP on the production project and send one reset to a DPW-controlled inbox; confirm it arrives (not spam), the link opens `https://dearpastorswife.org/partner-sign-in.html` and a password can be set.
@@ -55,8 +66,8 @@ Real email: Mailpit proves the flow, not delivery. Before launch, configure DPW'
 ## Production setup (only after the sandbox run passes)
 
 1. **Supabase project** for DPW (not either Cozy free slot that's already in use). Apply the migration. Auth: sign-ups off, minimum password length 12, Site URL `https://dearpastorswife.org`, redirect allow-list exactly `https://dearpastorswife.org/partner-sign-in.html`, OTP expiry 3600 s, custom SMTP = DPW's sender, invite and recovery templates from `supabase/templates`, default rate limits or stricter.
-2. **Stripe**: a restricted **live** key with the same permissions the sandbox key passed with (Customers read, Subscriptions write, Prices/Products as Stripe requires for inline `price_data`, Invoices read, Account read). Nothing else.
-3. **Function secrets**, entered by the owner in the Supabase secret store (never in source or chat): `DPW_PASSWORD_PORTAL=live`, `DPW_PORTAL_ORIGIN=https://dearpastorswife.org`, `DPW_PORTAL_LIVE_KEY`, `DPW_LIVE_ACCOUNT`, `DPW_PRODUCTS` (every live product the monthly preset links use). Deploy with `verify_jwt` on.
+2. **Stripe**: a restricted **live** key with exactly the permissions the sandbox portal key passed with (Customers: Read, Subscriptions: Write, Invoices: Read; no Test clocks in live). Nothing else.
+3. **Function secrets**, entered by the owner in the Supabase secret store (never in source or chat): `DPW_PASSWORD_PORTAL=live`, `DPW_PORTAL_ORIGIN=https://dearpastorswife.org`, `DPW_PORTAL_LIVE_KEY`, `DPW_PRODUCTS` (every live product the monthly preset links use). Deploy with `verify_jwt` on.
 4. **Partner mappings**: for each partner, staff check in Stripe that the customer has exactly one active monthly subscription and the email is theirs; invite the email from Supabase Auth; then insert the row:
    ```sql
    insert into public.dpw_partners (customer_id, subscription_id, user_id, email, full_name, verified, verified_by, verified_at)
