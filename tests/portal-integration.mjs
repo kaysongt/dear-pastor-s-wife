@@ -113,6 +113,16 @@ async function setup() {
   }
   // ---- Portal key: exactly the calls the function makes must work; anything broader must not. ----
   const C = partners.c;
+  // A made-up charge ID can fail lookup before Stripe reaches the permission check.
+  // Use a verified real *test-mode* charge on the disposable permission clock.
+  const cPayments = (await s.paymentIntents.list({ customer: C.customer, limit: 10 })).data
+    .filter((p) => p.status === 'succeeded');
+  assert.equal(cPayments.length, 1, 'permission fixture must have exactly one successful sandbox payment');
+  const cPayment = cPayments[0];
+  assert(cPayment.livemode === false && cPayment.customer === C.customer && cPayment.amount_received === C.cents,
+    'refund probe may target only the disposable fixture payment');
+  const cCharge = cPayment.latest_charge;
+  assert.match(typeof cCharge === 'string' ? cCharge : '', /^ch_[A-Za-z0-9]+$/, 'fixture must have a captured test charge');
   const needed = {
     'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(permissionClock.id),
     'GET customer (Customers: Read)': () => portal.customers.retrieve(C.customer),
@@ -127,7 +137,7 @@ async function setup() {
   const refused = {
     'create a customer': () => portal.customers.create({ email: 'never@example.com' }),
     'create a payment': () => portal.paymentIntents.create({ amount: 100, currency: 'usd' }),
-    'create a refund': () => portal.refunds.create({ charge: 'ch_none' }),
+    'create a refund': () => portal.refunds.create({ charge: cCharge }),
     'advance a test clock': () => portal.testHelpers.testClocks.advance(permissionClock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
     'list payment methods': () => portal.paymentMethods.list({ customer: C.customer }),
     'list charges': () => portal.charges.list({ limit: 1 }),
