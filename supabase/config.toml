@@ -33,7 +33,8 @@ sign_in_sign_ups = 200
 token_verifications = 100
 
 [auth.email]
-enable_signup = false
+# Enable password authentication for invited users; [auth].enable_signup still blocks public signup.
+enabled = true
 enable_confirmations = true
 secure_password_change = false
 max_frequency = "1s"
