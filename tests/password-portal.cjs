@@ -84,6 +84,7 @@ async function signInAndChange() {
   id('dpw-partner-forgot-email').value='someone@example.org';
   submit('dpw-partner-forgot'); await settle();
   assert.deepEqual(calls.at(-1).body,{email:'someone@example.org'});
+  assert.equal(calls.at(-1).url,'https://dpwsandbox.supabase.co/auth/v1/recover?redirect_to='+encodeURIComponent('https://review.example.org/partner-sign-in.html'));
   assert.match(id('dpw-partner-status').textContent,/If that email belongs to a partner account/);
   assert.equal(w.localStorage.length,0); assert.equal(w.sessionStorage.length,0);
 }
@@ -148,7 +149,39 @@ async function passwordLink() {
   assert.equal(order.length,3, 'a link is used at most once');
 }
 
+async function presetsOnly() {
+  const p = page('https://review.example.org/partner-sign-in.html', hosted);
+  p.w.fetch=async(url,opts)=>{
+    const body=JSON.parse(opts.body);
+    if (url.includes('grant_type=password')) return {ok:true,json:async()=>({access_token:'fixture'})};
+    if (body.action==='overview') return {ok:true,json:async()=>({current:10000,renewal})};
+    return {ok:false,status:422,json:async()=>({presets:[2500,5000,25000]})};
+  };
+  p.run();
+  p.id('dpw-partner-email').value='partner@example.org'; p.id('dpw-partner-password').value='x';
+  p.submit('dpw-partner-login'); await settle();
+  p.id('dpw-partner-amount').value='300'; p.submit('dpw-partner-change'); await settle(); await settle();
+  assert.match(p.id('dpw-partner-status').textContent,/choose one of these monthly amounts: \$25\.00, \$50\.00, \$250\.00/);
+  assert(p.id('dpw-partner-confirm').hidden);
+}
+
+async function defaultLinks() {
+  const p = page('https://review.example.org/partner-sign-in.html#access_token=eyJfixture.session.token1234&expires_in=3600&type=recovery', hosted);
+  const order=[];
+  p.w.fetch=async(url,opts)=>{ order.push((opts.method)+' '+url.replace(hosted.authOrigin,'')+' '+opts.headers.Authorization); return url.includes('/logout')?{ok:true,status:204}:{ok:true,json:async()=>({})}; };
+  p.run();
+  assert.equal(p.w.location.hash,'#manage-partnership','token removed from the address bar');
+  assert(!p.id('dpw-partner-set-password').hidden);
+  p.id('dpw-partner-new-password').value='a long synthetic passphrase'; p.id('dpw-partner-new-password-again').value='a long synthetic passphrase';
+  p.submit('dpw-partner-set-password'); await settle(); await settle();
+  assert.deepEqual(order,['PUT /auth/v1/user Bearer eyJfixture.session.token1234','POST /auth/v1/logout?scope=global Bearer eyJfixture.session.token1234']);
+  const expired = page('https://review.example.org/partner-sign-in.html#error=access_denied&error_code=otp_expired', hosted);
+  expired.run();
+  assert.match(expired.id('dpw-partner-status').textContent,/expired or was already used/);
+  assert(!expired.id('dpw-partner-login').hidden);
+}
+
 (async()=>{
-  await gates(); await signInAndChange(); await reviewState(); await lostConfirmation(); await passwordLink();
+  await gates(); await presetsOnly(); await defaultLinks(); await signInAndChange(); await reviewState(); await lostConfirmation(); await passwordLink();
   console.log('PASS: closed by default, localhost only from a local page, sign-in, $100 → $250 preview, one confirmation on double-click, review state, lost confirmation, reset request, password link');
 })().catch((err)=>{console.error(err);process.exitCode=1;});

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { applyChange, quote, snapshot, verifiedMember } from '../supabase/functions/_shared/portal.mjs';
+import { applyChange, productRules, quote as rawQuote, snapshot, verifiedMember } from '../supabase/functions/_shared/portal.mjs';
 
 const require = createRequire(process.env.NODE_PATH ? process.env.NODE_PATH + '/' : import.meta.url);
 const NOW = 1_800_000_000;
@@ -60,7 +60,9 @@ function fakeStripe({ clock = CLOCK, extraCustomers = [] } = {}) {
     },
   };
 }
-const opts = { products: ['prod_DPW'], live: false, clock: CLOCK, now: NOW };
+const opts = { products: ['prod_DPW', 'prod_P250'], live: false, clock: CLOCK, now: NOW };
+const RULES = productRules('25000:prod_P250', 'prod_DPW');
+const quote = (state, amount) => rawQuote(state, amount, RULES);
 const reviews = (p) => assert.rejects(p, /Staff review required/);
 
 test('test-clock customer is found only with the server-side clock filter', async () => {
@@ -116,6 +118,28 @@ test('a scheduled, cancelling or multi-item subscription goes to staff', async (
   }
 });
 
+test('automatic tax is accepted only while it adds nothing; the new amount goes on the right product', async () => {
+  const stripe = fakeStripe();
+  stripe.subs.sub_A.automatic_tax = { enabled: true, disabled_reason: null };
+  const s = await snapshot(stripe, user(), [recordA], opts);
+  assert.equal(s.automatic_tax, true);
+  assert.equal(quote(s, '250').target_product, 'prod_P250', 'preset amount → preset product');
+  assert.equal(quote(s, '300').target_product, 'prod_DPW', 'other amounts → custom product');
+  assert.throws(() => rawQuote(s, '300', productRules('25000:prod_P250', '')), /Staff review/, 'no custom product → only presets');
+  const taxed = fakeStripe();
+  taxed.subs.sub_A.automatic_tax = { enabled: true, disabled_reason: null };
+  taxed.subs.sub_A.latest_invoice.total_taxes = [{ amount: 700 }];
+  await reviews(snapshot(taxed, user(), [recordA], opts));
+  const broken = fakeStripe();
+  broken.subs.sub_A.automatic_tax = { enabled: true, disabled_reason: 'requires_location_inputs' };
+  await reviews(snapshot(broken, user(), [recordA], opts));
+  const short = fakeStripe();
+  short.subs.sub_A.latest_invoice.amount_paid = 9000;
+  await reviews(snapshot(short, user(), [recordA], opts));
+  assert.throws(() => productRules('250:prod_x,250:prod_y', ''));
+  assert.throws(() => productRules('', 'price_123'));
+});
+
 test('$100 → $250 is one idempotent update with no new invoice', async () => {
   const stripe = fakeStripe();
   const terms = quote(await snapshot(stripe, user(), [recordA], opts), '250');
@@ -127,9 +151,12 @@ test('$100 → $250 is one idempotent update with no new invoice', async () => {
   assert.equal(await applyChange(stripe, terms, fresh, 'ref-1', NOW), price);
   assert.equal(stripe.subs.sub_A.items.data.length, 1);
   assert.equal(stripe.subs.sub_A.items.data[0].price.unit_amount, 25000);
+  assert.equal(stripe.subs.sub_A.items.data[0].price.product, 'prod_P250');
   assert.equal(stripe.subs.sub_A.latest_invoice.id, 'in_sub_A');
   // Terms quoted before the change no longer match the subscription.
-  await reviews(applyChange(stripe, terms, await snapshot(stripe, user(), [recordA], opts), 'ref-2', NOW));
+  // Until the renewal is paid, a fresh read no longer matches (paid $100, price $250): staff only.
+  await reviews(snapshot(stripe, user(), [recordA], opts));
+  await reviews(applyChange(stripe, terms, { ...fresh, price: 'price_new_0', current: 25000 }, 'ref-2', NOW));
 });
 
 test('same-amount, out-of-range and past-renewal changes are refused', async () => {

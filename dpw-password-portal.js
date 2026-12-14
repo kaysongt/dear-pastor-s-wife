@@ -35,7 +35,11 @@
       headers:{apikey:publicKey,'Content-Type':'application/json',...(bearer ? {Authorization:'Bearer ' + bearer} : {})},
       body:JSON.stringify(body)
     });
-    if (!r.ok) throw Error('Unavailable');
+    if (!r.ok) {
+      const error = Error('Unavailable');
+      if (r.status === 422) error.presets = (await r.json().catch(() => ({}))).presets;
+      throw error;
+    }
     if (r.status === 204) return {};
     return r.json();
   }
@@ -101,7 +105,7 @@
     // The same answer whether or not the address has an account.
     const sent = 'If that email belongs to a partner account, a reset link is on its way. It works once and expires within an hour.';
     action(async () => {
-      await request('/auth/v1/recover',{email});
+      await request('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname),{email});
       show('login');
       status.textContent = sent;
     }, sent);
@@ -115,6 +119,15 @@
     history.replaceState(null, '', location.pathname + '#manage-partnership');
     if (/^[A-Za-z0-9_-]{20,128}$/.test(linkHash)) link = {type:linkType, token_hash:linkHash};
   }
+  // Supabase's default email links arrive as #access_token=…&type=recovery|invite (or #error=…).
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  let linkError = false;
+  if (fragment.has('access_token') || fragment.has('error')) {
+    history.replaceState(null, '', location.pathname + '#manage-partnership');
+    const t = fragment.get('type'), access = fragment.get('access_token');
+    if ((t === 'recovery' || t === 'invite') && /^[A-Za-z0-9._-]{20,4096}$/.test(access ?? '')) link = {type:t, access_token:access};
+    else linkError = true;
+  }
   setPassword.addEventListener('submit', (event) => {
     event.preventDefault();
     const first = setPassword.elements.password.value, second = setPassword.elements.again.value;
@@ -126,7 +139,7 @@
     action(async () => {
       setPassword.reset();
       try {
-        const session = await request('/auth/v1/verify', used);
+        const session = used.access_token ? {access_token:used.access_token} : await request('/auth/v1/verify', used);
         if (typeof session.access_token !== 'string' || !session.access_token) throw Error('Unavailable');
         try {
           await request('/auth/v1/user',{password:first},session.access_token,'PUT');
@@ -153,7 +166,13 @@
         status.textContent = 'Enter a monthly amount in US dollars.';
         return;
       }
-      const result = await call('quote',{amount});
+      let result;
+      try { result = await call('quote',{amount}); }
+      catch (error) {
+        if (!Array.isArray(error.presets) || !error.presets.every(Number.isSafeInteger)) throw error;
+        status.textContent = 'Please choose one of these monthly amounts: ' + error.presets.map(money).join(', ') + '. For another amount, contact DPW privately.';
+        return;
+      }
       if (typeof result.reference !== 'string' || change.elements.amount.value.trim() !== amount) throw Error('Unavailable');
       status.textContent = 'Change ' + money(result.current) + ' to ' + money(result.requested) +
         ' per month from your renewal on ' + date(result.renewal) + ' (Central time). No charge today.';
@@ -186,7 +205,10 @@
   });
   root.hidden = false;
   byId('dpw-portal-unavailable').hidden = true;
-  if (link) {
+  if (linkError) {
+    show('login');
+    status.textContent = 'That link has expired or was already used. Use “Forgot your password?” for a new one.';
+  } else if (link) {
     show('set');
     status.textContent = link.type === 'invite' ? 'Welcome. Choose a password for your partner account.' : 'Choose a new password.';
     setPassword.elements.password.focus();

@@ -30,15 +30,17 @@ jobs:
         with:
           version: latest
       - name: Test dependencies (outside the web root)
+        timeout-minutes: 10
         run: |
-          npm install --no-save --no-fund --no-audit --prefix ../deps jsdom@29.1.1 stripe@23.2.0 playwright@1.66.0 @electric-sql/pglite@0.6.3 >/dev/null
-          npx --prefix ../deps playwright install --with-deps chromium >/dev/null
+          npm install --no-save --no-fund --no-audit --prefix ../deps jsdom@29.1.1 stripe@23.2.0 playwright@1.66.0 @electric-sql/pglite@0.6.3
+          ../deps/node_modules/.bin/playwright install --with-deps chromium
       - name: Offline checks
         run: |
           node tests/password-portal.cjs
           node --test tests/portal-core.test.mjs
           node tests/site-audit.cjs
       - name: Start local Supabase (Auth, REST, Edge Functions, Mailpit)
+        timeout-minutes: 15
         # Output holds the throwaway local keys: keep it out of the public log.
         run: |
           if ! supabase start -x realtime,storage-api,imgproxy,studio,postgres-meta,logflare,vector,supavisor > "$RUNNER_TEMP/start.log" 2>&1; then

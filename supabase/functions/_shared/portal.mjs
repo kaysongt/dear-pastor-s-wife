@@ -72,7 +72,11 @@ export async function snapshot(stripe, user, records, { products, live, clock, n
   );
   requireReview(
     s.collection_method === 'charge_automatically' &&
-      !s.automatic_tax?.enabled &&
+      // Automatic tax is allowed only while it charges nothing on top of the gift: the last
+      // invoice must have charged exactly the gift amount, with no tax. Its setting is left as is.
+      s.latest_invoice.amount_paid === price.unit_amount &&
+      !(s.latest_invoice.total_taxes ?? []).some((t) => t.amount !== 0) &&
+      (!s.automatic_tax?.enabled || s.automatic_tax.disabled_reason == null) &&
       !s.discounts?.length &&
       !s.default_tax_rates?.length &&
       !s.items.has_more &&
@@ -100,13 +104,32 @@ export async function snapshot(stripe, user, records, { products, live, clock, n
     current: price.unit_amount,
     renewal: item.current_period_end,
     invoice: s.latest_invoice.id,
+    tax_behavior: price.tax_behavior ?? 'unspecified',
+    automatic_tax: Boolean(s.automatic_tax?.enabled),
   };
 }
 
-export function quote(state, amount) {
+// Which product a new monthly amount goes on, so receipts name it correctly: the preset product
+// for that exact amount ("Monthly Partnership — $250/month"), else the one custom-amount product.
+// Parsed from server configuration only.
+export function productRules(amountProducts, customProduct) {
+  const presets = new Map();
+  for (const pair of (amountProducts ?? '').split(',').filter(Boolean)) {
+    const m = /^(\d{3,7}):(prod_[A-Za-z0-9]+)$/.exec(pair.trim());
+    if (!m || presets.has(Number(m[1]))) throw new Error('Bad DPW_AMOUNT_PRODUCTS');
+    presets.set(Number(m[1]), m[2]);
+  }
+  const custom = customProduct ? (/^prod_[A-Za-z0-9]+$/.test(customProduct) ? customProduct : null) : null;
+  if (customProduct && !custom) throw new Error('Bad DPW_CUSTOM_PRODUCT');
+  return { presets, custom, all: [...presets.values(), ...(custom ? [custom] : [])] };
+}
+
+export function quote(state, amount, rules) {
   const input = parseRequest({ amount, attempt: crypto.randomUUID(), confirmNew: true });
   requireReview(input && input.cents !== state.current);
-  return { ...state, requested: input.cents };
+  const target = rules.presets.get(input.cents) ?? rules.custom;
+  requireReview(typeof target === 'string');
+  return { ...state, requested: input.cents, target_product: target };
 }
 
 // Changes the price on the same subscription item with no proration: nothing is invoiced today,
@@ -120,7 +143,8 @@ export async function applyChange(stripe, prior, fresh, key, now) {
     Number.isSafeInteger(prior.requested) &&
       prior.requested >= 100 &&
       prior.requested <= 1000000 &&
-      prior.requested !== fresh.current,
+      prior.requested !== fresh.current &&
+      /^prod_[A-Za-z0-9]+$/.test(prior.target_product),
   );
   const updated = await stripe.subscriptions.update(
     fresh.subscription,
@@ -130,10 +154,12 @@ export async function applyChange(stripe, prior, fresh, key, now) {
           id: fresh.item,
           quantity: 1,
           price_data: {
-            product: fresh.product,
+            product: prior.target_product,
             currency: 'usd',
             recurring: { interval: 'month', interval_count: 1 },
             unit_amount: prior.requested,
+            // Same tax treatment as the gift it replaces.
+            ...(fresh.tax_behavior !== 'unspecified' ? { tax_behavior: fresh.tax_behavior } : {}),
           },
         },
       ],
@@ -154,7 +180,8 @@ export async function applyChange(stripe, prior, fresh, key, now) {
       item.id === fresh.item &&
       item.quantity === 1 &&
       item.current_period_end === fresh.renewal &&
-      item.price.product === fresh.product &&
+      item.price.product === prior.target_product &&
+      Boolean(updated.automatic_tax?.enabled) === fresh.automatic_tax &&
       item.price.unit_amount === prior.requested &&
       item.price.currency === 'usd' &&
       item.price.recurring?.interval === 'month' &&

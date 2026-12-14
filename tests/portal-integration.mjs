@@ -72,6 +72,9 @@ async function setup() {
   // A throwaway product for partner D only: archiving it later makes Stripe refuse D's change
   // after the portal has claimed it, which is a genuinely uncertain outcome.
   const fixtureProduct = (await s.products.create({ name: 'DPW portal fixture (delete with clock)', metadata: { dpw_fixture: 'portal-sandbox' } })).id;
+  // Like DPW's live presets, a $250 change must land on a "$250/month" product so receipts match.
+  const product250 = (await s.products.create({ name: 'Monthly Partnership — $250/month (portal fixture)', metadata: { dpw_fixture: 'portal-sandbox' } })).id;
+  let autoTax = false;
   const clock = await s.testHelpers.testClocks.create({
     frozen_time: Math.floor(Date.now() / 1000),
     name: 'DPW portal ' + new Date().toISOString().slice(0, 16),
@@ -82,15 +85,23 @@ async function setup() {
     const email = `dpw-portal-${name}-${randomBytes(4).toString('hex')}@example.com`;
     const customer = await s.customers.create({
       email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: clock.id,
+      address: { line1: '100 Example Street', city: 'Tulsa', state: 'OK', postal_code: '74103', country: 'US' },
       payment_method: 'pm_card_visa', invoice_settings: { default_payment_method: 'pm_card_visa' },
       metadata: { dpw_fixture: 'portal-sandbox' },
     });
-    const sub = await s.subscriptions.create({
+    const params = {
       customer: customer.id,
       items: [{ quantity: 1, price_data: { product: name === 'd' ? fixtureProduct : product, currency: 'usd', unit_amount: cents, recurring: { interval: 'month' } } }],
       payment_behavior: 'error_if_incomplete',
       metadata: { source: 'dpw_custom_monthly_v1', dpw_fixture: 'portal-sandbox' },
-    });
+    };
+    let sub;
+    if (name === 'a') {
+      // 15 of DPW's 24 live monthly gifts have automatic tax on (at $0 tax): mirror that if this sandbox can.
+      try { sub = await s.subscriptions.create({ ...params, automatic_tax: { enabled: true } }); autoTax = true; }
+      catch (e) { console.log('Automatic tax not available in this sandbox:', e?.code ?? e?.type, '- partner A runs without it.'); }
+    }
+    sub ??= await s.subscriptions.create(params);
     assert.equal(sub.status, 'active');
     partners[name] = { email, customer: customer.id, subscription: sub.id, item: sub.items.data[0].id, cents, first_invoice: sub.latest_invoice };
   }
@@ -131,11 +142,12 @@ async function setup() {
   delete partners.c;
 
   await mkdir(new URL('../supabase/.temp/', import.meta.url), { recursive: true });
-  await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, fixtureProduct, partners }, null, 2));
+  await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, fixtureProduct, product250, autoTax, partners }, null, 2));
   // The clock ID reaches the function only through this trusted server-side configuration.
   await writeFile(ENV_FILE, [
     'DPW_PASSWORD_PORTAL=sandbox', 'DPW_LOCAL_TEST=1', `DPW_PORTAL_ORIGIN=${SITE}`,
     `DPW_PORTAL_TEST_KEY=${env.DPW_PORTAL_TEST_KEY}`, `DPW_PRODUCTS=${[...products, fixtureProduct].join(',')}`, `DPW_TEST_CLOCK=${clock.id}`,
+    `DPW_AMOUNT_PRODUCTS=25000:${product250},9000:${fixtureProduct}`, `DPW_CUSTOM_PRODUCT=${product}`,
   ].join('\n') + '\n');
   console.log(`Sandbox ready: clock ${clock.id}, fictional partners A $100 and B $50. Start the function, then run.`);
 }
@@ -307,6 +319,8 @@ async function run() {
     assert.equal(subA1.items.data.length, 1);
     assert.equal(subA1.items.data[0].id, subA0.items.data[0].id, 'same subscription item');
     assert.equal(subA1.items.data[0].price.unit_amount, 25000);
+    assert.equal(subA1.items.data[0].price.product, fx.product250, 'new amount on the $250 product');
+    assert.equal(Boolean(subA1.automatic_tax?.enabled), fx.autoTax, 'tax setting unchanged');
     assert.equal(subA1.items.data[0].current_period_end, renewal, 'billing date unchanged');
     assert.equal(subA1.latest_invoice, A.first_invoice, 'no new invoice today');
     const invoicesNow = await s.invoices.list({ customer: A.customer, limit: 10 });
@@ -426,7 +440,8 @@ async function run() {
     assert.equal(cycleB.length, 1); assert.equal(cycleB[0].amount_paid, 5000, "B's renewal unchanged at $50");
     const after = await signIn(tab1, A.email, A.password);
     assert.match(after, /Current monthly gift: \$250\.00/); assert.doesNotMatch(after, /will be/);
-    pass('renewal', `test clock → one paid $250 renewal ${cycleA[0].id} on ${subA2.id}/${subA2.items.data[0].id} (unchanged IDs); payments $100 + $250 only; B ${B.subscription} renewed at $50 (${cycleB[0].id})`);
+    assert.equal(cycleA[0].total, 25000, 'no tax added at renewal');
+    pass('renewal', `test clock → one paid $250 renewal ${cycleA[0].id}${fx.autoTax ? ' (automatic tax on, $0 tax)' : ''} on ${subA2.id}/${subA2.items.data[0].id} (unchanged IDs); payments $100 + $250 only; B ${B.subscription} renewed at $50 (${cycleB[0].id})`);
   } finally {
     await browser.close();
     server.close();

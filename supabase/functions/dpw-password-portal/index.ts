@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Stripe from 'npm:stripe@23.2.0';
-import { applyChange, quote, requireReview as check, snapshot, verifiedMember } from '../_shared/portal.mjs';
+import { applyChange, productRules, quote, requireReview as check, snapshot, verifiedMember } from '../_shared/portal.mjs';
 
 // DPW_PASSWORD_PORTAL turns self-service on: 'live' (production) or 'sandbox' (Stripe test data).
 // Any other value, or any missing/malformed setting, answers 404 to every request.
@@ -13,7 +13,14 @@ const key = live ? env('DPW_PORTAL_LIVE_KEY') : env('DPW_PORTAL_TEST_KEY');
 // The sandbox test clock comes only from this trusted server configuration, never from a request.
 const clock = live ? null : env('DPW_TEST_CLOCK') || null;
 const localTest = mode === 'sandbox' && env('DPW_LOCAL_TEST') === '1';
-const products = env('DPW_PRODUCTS').split(',').filter((id) => /^prod_[A-Za-z0-9]+$/.test(id));
+// DPW_PRODUCTS: products a partner's current gift may be on. DPW_AMOUNT_PRODUCTS ("25000:prod_…,…")
+// and DPW_CUSTOM_PRODUCT: where a new amount goes (preset product for that amount, else custom).
+let rules: ReturnType<typeof productRules> | null = null;
+try { rules = productRules(env('DPW_AMOUNT_PRODUCTS'), env('DPW_CUSTOM_PRODUCT')); } catch { rules = null; }
+const products = [...new Set([
+  ...env('DPW_PRODUCTS').split(',').filter((id) => /^prod_[A-Za-z0-9]+$/.test(id)),
+  ...(rules?.all ?? []),
+])];
 const originOk = live
   ? origin === PRODUCTION_ORIGIN
   : /^https:\/\/[a-z0-9.-]+$/.test(origin) ||
@@ -22,6 +29,7 @@ const enabled =
   (live ? /^rk_live_/.test(key) : mode === 'sandbox' && /^rk_test_/.test(key)) &&
   (clock === null || /^clock_[A-Za-z0-9]+$/.test(clock)) &&
   products.length > 0 &&
+  rules !== null && rules.all.length > 0 &&
   originOk;
 
 type Terms = ReturnType<typeof quote> & Record<string, unknown>;
@@ -110,7 +118,14 @@ Deno.serve(async (req) => {
       return reply({ current: state.current, renewal: state.renewal });
     }
     if (input.action === 'quote') {
-      const terms = quote(await fresh(), input.amount);
+      const state = await fresh();
+      // Without a custom-amount product only the preset amounts can be offered.
+      const cents = /^\d{1,5}(?:\.\d{1,2})?$/.test(String(input.amount))
+        ? Math.round(Number(input.amount) * 100) : NaN;
+      if (!rules!.custom && Number.isSafeInteger(cents) && cents !== state.current && !rules!.presets.has(cents)) {
+        return reply({ presets: [...rules!.presets.keys()].sort((a, b) => a - b) }, 422);
+      }
+      const terms = quote(state, input.amount, rules!);
       const record = requireData<{ id: string }>(
         await db.from('dpw_changes')
           .insert({ user_id: user.id, terms, expires_at: new Date(Date.now() + 300000).toISOString() })
