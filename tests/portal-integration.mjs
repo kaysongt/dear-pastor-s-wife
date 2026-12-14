@@ -79,12 +79,18 @@ async function setup() {
     frozen_time: Math.floor(Date.now() / 1000),
     name: 'DPW portal ' + new Date().toISOString().slice(0, 16),
   });
+  console.log(`Portal fixture test clock: ${clock.id}`);
+  const permissionClock = await s.testHelpers.testClocks.create({
+    frozen_time: clock.frozen_time,
+    name: 'DPW portal permission preflight ' + new Date().toISOString().slice(0, 16),
+  });
+  console.log(`Permission preflight test clock: ${permissionClock.id}`);
   const partners = {};
-  // a and b are the partners under test; c is a throwaway used only to try the portal key's write.
+  // A/B/D share the portal's trusted clock; C is for direct key permission checks only.
   for (const [name, cents] of [['a', 10000], ['b', 5000], ['c', 4000], ['d', 6000]]) {
     const email = `dpw-portal-${name}-${randomBytes(4).toString('hex')}@example.com`;
     const customer = await s.customers.create({
-      email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: clock.id,
+      email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: (name === 'c' ? permissionClock : clock).id,
       address: { line1: '100 Example Street', city: 'Tulsa', state: 'OK', postal_code: '74103', country: 'US' },
       payment_method: 'pm_card_visa', invoice_settings: { default_payment_method: 'pm_card_visa' },
       metadata: { dpw_fixture: 'portal-sandbox' },
@@ -108,21 +114,21 @@ async function setup() {
   // ---- Portal key: exactly the calls the function makes must work; anything broader must not. ----
   const C = partners.c;
   const needed = {
-    'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(clock.id),
+    'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(permissionClock.id),
     'GET customer (Customers: Read)': () => portal.customers.retrieve(C.customer),
-    'GET customers by email + test_clock (Customers: Read)': () => portal.customers.list({ email: C.email, test_clock: clock.id, limit: 2 }),
+    'GET customers by email + test_clock (Customers: Read)': () => portal.customers.list({ email: C.email, test_clock: permissionClock.id, limit: 2 }),
     'GET subscriptions + latest_invoice (Subscriptions: Read, Invoices: Read)': () =>
       portal.subscriptions.list({ customer: C.customer, status: 'all', limit: 100, expand: ['data.latest_invoice'] }),
     'POST subscription item price, no proration (Subscriptions: Write)': () => portal.subscriptions.update(C.subscription, {
       items: [{ id: C.item, quantity: 1, price_data: { product, currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, unit_amount: 4500 } }],
       proration_behavior: 'none', metadata: { dpw_portal_change: 'preflight' },
-    }, { idempotencyKey: 'dpw-preflight-' + clock.id }),
+    }, { idempotencyKey: 'dpw-preflight-' + permissionClock.id }),
   };
   const refused = {
     'create a customer': () => portal.customers.create({ email: 'never@example.com' }),
     'create a payment': () => portal.paymentIntents.create({ amount: 100, currency: 'usd' }),
     'create a refund': () => portal.refunds.create({ charge: 'ch_none' }),
-    'advance a test clock': () => portal.testHelpers.testClocks.advance(clock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
+    'advance a test clock': () => portal.testHelpers.testClocks.advance(permissionClock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
     'list payment methods': () => portal.paymentMethods.list({ customer: C.customer }),
     'list charges': () => portal.charges.list({ limit: 1 }),
   };
@@ -140,6 +146,7 @@ async function setup() {
   assert.equal(cAfter.items.data[0].price.unit_amount, 4500);
   assert.equal(cAfter.latest_invoice, C.first_invoice, 'the write created no invoice');
   delete partners.c;
+  await s.testHelpers.testClocks.del(permissionClock.id);
 
   await mkdir(new URL('../supabase/.temp/', import.meta.url), { recursive: true });
   await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, fixtureProduct, product250, autoTax, partners }, null, 2));
