@@ -1,0 +1,14 @@
+:root{font-family:system-ui,sans-serif;color:#352238;background:#fbf7f1}
+body{margin:0;padding:clamp(1rem,5vw,4rem)}
+main{max-width:37rem;margin:auto;padding:clamp(1.25rem,4vw,2.75rem);background:#fff;border:1px solid #e8dbe4;border-radius:1.25rem}
+a{color:#74426d;text-underline-offset:.22em}
+.eyebrow{font-size:.82rem;text-transform:uppercase;letter-spacing:.09em;font-weight:700;margin:2rem 0 .25rem}
+h1{font:700 clamp(2rem,6vw,3rem)/1.1 Georgia,serif;margin:.2rem 0 1rem}
+h3{font-size:1.25rem;margin:1rem 0}
+form:not([hidden]){display:grid;gap:.5rem}
+label{font-weight:650}
+input{font:inherit;min-height:2.75rem;padding:0 .75rem;border:1px solid #95788c;border-radius:.5rem}
+button{font:650 1rem system-ui,sans-serif;min-height:2.75rem;padding:.55rem 1rem;margin:.5rem 0;border:1px solid #74426d;border-radius:2rem;background:#74426d;color:white;cursor:pointer}
+button.ghost{color:#63365e;background:#fff}
+:focus-visible{outline:3px solid #844578;outline-offset:4px}
+[hidden]{display:none!important}

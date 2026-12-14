@@ -1,0 +1,62 @@
+const { JSDOM } = require('jsdom');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const html = readFileSync('partner-sign-in.html','utf8');
+const script = readFileSync('dpw-password-portal.js','utf8');
+const ready = new JSDOM(html,{runScripts:'outside-only',url:'https://review.example.org/partner-sign-in.html'});
+const {window:w}=ready;
+const id=(name)=>w.document.getElementById(name);
+const submit=(name)=>id(name).dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}));
+const settle=()=>new Promise((yes)=>setImmediate(yes));
+const calls=[];
+const renewal=Math.floor(Date.now()/1000)+86400;
+const config=id('dpw-password-portal');
+w.eval(script);
+assert(config.hidden);
+assert(id('dpw-partner-login').querySelector('button').disabled);
+assert(!id('dpw-portal-unavailable').hidden);
+config.dataset.authOrigin='https://dpwsandbox.supabase.co';
+config.dataset.publicKey='sb_publishable_fixture';
+let requestOk=false;
+w.fetch=async(url,opts)=>{
+  const body=JSON.parse(opts.body);
+  calls.push({ url,body,headers:opts.headers });
+  if (url.includes('grant_type=password')) return {ok:requestOk,json:async()=>({ access_token:'fixture' })};
+  if (url.includes('/logout')) return {ok:true,status:204};
+  assert.equal(opts.headers.Authorization,'Bearer fixture');
+  assert(!('password' in body));
+  if (body.action==='overview') return {ok:true,json:async()=>({current:10000,renewal})};
+  if (body.action==='quote') {
+    assert.equal(body.amount,'250');
+    return {ok:true,json:async()=>({current:10000,requested:25000,renewal,reference:'synthetic-preview'})};
+  }
+  assert.deepEqual(body,{action:'confirm',reference:'synthetic-preview'});
+  return {ok:true,json:async()=>({scheduled:true})};
+};
+w.eval(script);
+const password=id('dpw-partner-password');
+async function run(){
+  assert(!config.hidden && id('dpw-portal-unavailable').hidden);
+  id('dpw-partner-email').value='partner@example.org';
+  password.value='synthetic password';
+  submit('dpw-partner-login');
+  await settle();
+  assert.equal(password.value,''); assert(id('dpw-partner-change').hidden);
+  assert.match(id('dpw-partner-status').textContent,/Couldn’t open/);
+  requestOk=true;
+  id('dpw-partner-email').value='partner@example.org'; password.value='synthetic password';
+  submit('dpw-partner-login'); await settle();
+  assert(!id('dpw-partner-change').hidden); assert.equal(password.value,'');
+  assert.match(id('dpw-partner-summary').textContent,/\$100\.00/);
+  id('dpw-partner-amount').value='250'; submit('dpw-partner-change'); await settle();
+  assert.match(id('dpw-partner-status').textContent,/\$250\.00.*No charge today/);
+  id('dpw-partner-confirm').click(); id('dpw-partner-confirm').click(); await settle();
+  assert.equal(calls.filter(x=>x.body?.action==='confirm').length,1);
+  assert.match(id('dpw-partner-summary').textContent,/Scheduled monthly amount: \$250\.00/);
+  assert(id('dpw-partner-change').hidden);
+  id('dpw-partner-signout').click(); await settle();
+  assert(!id('dpw-partner-login').hidden); assert(id('dpw-partner-summary').hidden);
+  assert.equal(w.localStorage.length,0); assert.equal(w.sessionStorage.length,0);
+  console.log('PASS: gated default, failed/successful password sign-in, $100 → $250 preview, one confirmation, sign-out');
+}
+run().catch((err)=>{console.error(err);process.exitCode=1;});

@@ -1,0 +1,4 @@
+project_id = "dpw-monthly"
+
+[functions.dpw-password-portal]
+verify_jwt = true
