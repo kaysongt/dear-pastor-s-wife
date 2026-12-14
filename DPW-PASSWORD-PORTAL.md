@@ -43,7 +43,7 @@ Run it on GitHub's runner (Docker is available there; nothing to install locally
 | Name | Kind | Value |
 |---|---|---|
 | `DPW_SETUP_KEY` | secret | DPW sandbox secret key (`sk_test_…`) or a restricted sandbox key that can create/advance test clocks and create customers (with `pm_card_visa`), products and subscriptions, and read prices, invoices, invoice items and payment intents. Test fixtures only. |
-| `DPW_PORTAL_TEST_KEY` | secret | Restricted sandbox key (`rk_test_…`) for the function: **Customers: Read, Subscriptions: Write, Invoices: Read, Test clocks: Read**, everything else None. The setup step checks each exact call the function makes works, and that creating customers/payments/refunds, advancing clocks and reading payment methods or charges is refused. |
+| `DPW_PORTAL_TEST_KEY` | secret | Restricted sandbox key (`rk_test_…`) for the function: **Customers: Read, Subscriptions: Write, Invoices: Read, Test clocks: Read**, everything else None (the live key gets the same minus Test clocks). The setup step checks each exact call the function makes works, and that creating customers/payments/refunds, advancing clocks and reading payment methods or charges is refused. |
 | `DPW_SANDBOX_ACCOUNT` | variable | The sandbox's `acct_…` (the setup key must belong to it; the portal key must read what the setup key creates there). |
 | `DPW_PRODUCTS` | variable | The sandbox's active monthly-giving `prod_…` (must have an active monthly USD price). |
 
@@ -65,17 +65,23 @@ Real email: Mailpit proves the flow, not delivery. Before launch, configure DPW'
 
 ## Production setup (only after the sandbox run passes)
 
-1. **Supabase project** for DPW (not either Cozy free slot that's already in use). Apply the migration. Auth: sign-ups off, minimum password length 12, Site URL `https://dearpastorswife.org`, redirect allow-list exactly `https://dearpastorswife.org/partner-sign-in.html`, OTP expiry 3600 s, custom SMTP = DPW's sender, invite and recovery templates from `supabase/templates`, default rate limits or stricter.
-2. **Stripe**: a restricted **live** key with exactly the permissions the sandbox portal key passed with (Customers: Read, Subscriptions: Write, Invoices: Read; no Test clocks in live). Nothing else.
-3. **Function secrets**, entered by the owner in the Supabase secret store (never in source or chat): `DPW_PASSWORD_PORTAL=live`, `DPW_PORTAL_ORIGIN=https://dearpastorswife.org`, `DPW_PORTAL_LIVE_KEY`, `DPW_PRODUCTS` (every live product the monthly preset links use). Deploy with `verify_jwt` on.
-4. **Partner mappings**: for each partner, staff check in Stripe that the customer has exactly one active monthly subscription and the email is theirs; invite the email from Supabase Auth; then insert the row:
+Production is DPW Giving's existing Supabase project (not Cozy Hub). Everything runs through `.github/workflows/partner-portal-production.yml` from tags; the `dpw-production` environment accepts only `portal-prod-*` tags and holds `SUPABASE_ACCESS_TOKEN` (secret) and `DPW_SUPABASE_REF` (variable). Logs are public, so the script prints only yes/no facts and counts.
+
+1. `portal-prod-inspect-<n>` (read-only): project name (refuses Cozy Hub), existing `dpw_*` tables and columns, Auth user count, sign-up on/off, site URL, return URL allowed, password length, custom SMTP and sender, template style, other providers, functions, `DPW_*` secret names. Read it before deploying: Auth settings are project-wide, so if anything else signs in through this project (staff, the community forum) the project-wide changes in step 3 need a decision.
+2. Owner, in the Supabase dashboard (never in source or chat):
+   - Edge Functions → Secrets: `DPW_PORTAL_LIVE_KEY` = a restricted **live** Stripe key with Customers: Read, Subscriptions: Write, Invoices: Read and nothing else.
+   - Authentication → Emails → SMTP: DPW's sender (host, port, username, password, sender email, sender name "Dear Pastor's Wife").
+3. `portal-prod-deploy-<n>`: creates `dpw_partners` and `dpw_changes` only if neither exists (an existing table must already have every needed column and the one-change index, otherwise nothing is applied; nothing is ever dropped or overwritten), deploys the function with JWT checks on, sets the non-secret config (`DPW_PORTAL_ORIGIN`, `DPW_PRODUCTS`, `DPW_AMOUNT_PRODUCTS`) with `DPW_PASSWORD_PORTAL=off`, and adds `https://dearpastorswife.org/partner-sign-in.html` to the redirect allow-list. Only with variable `DPW_AUTH_CHANGES=approved` does it also turn sign-up off, set password length ≥12 and link expiry 1 h; only with `DPW_AUTH_TEMPLATES=approved` does it install the DPW invite/reset templates. The page works with either Supabase's default links or the DPW templates.
+   - Live products (read from DPW's payment links): current gifts may be on any of the nine monthly presets or the three older $25 "Friend of the Ministry" products. New amounts go on the preset product for that amount. There is no custom-amount product yet, so partners choose among $25, $50, $75, $100, $250, $500, $750, $1,000 and $2,500 until DPW adds one (`DPW_CUSTOM_PRODUCT`).
+   - Automatic tax: 15 of 24 live gifts have it on and no tax has ever been charged. The portal accepts those while the last invoice charged exactly the gift with no tax, and leaves the setting as it is.
+4. Partner mappings: staff check each partner in Stripe (one active monthly subscription, the email is theirs), invite the email from Supabase Auth with redirect URL `https://dearpastorswife.org/partner-sign-in.html`, then add the row:
    ```sql
    insert into public.dpw_partners (customer_id, subscription_id, user_id, email, full_name, verified, verified_by, verified_at)
    values ('cus_…', 'sub_…', '<auth user id>', lower('<email>'), '<name>', true, '<staff name>', now());
    ```
-   Never map by name or a similar email. Anyone with two customers or subscriptions stays on the private request path until staff tidy the account.
-5. **Page**: set `data-auth-origin` and `data-public-key` (publishable key) on `partner-sign-in.html`, narrow its CSP `connect-src` to the project origin, and remove `hidden` from the Partner sign-in button in `partnership.html`. Merging to `main` publishes it.
-6. **Check**: phone and desktop layout; a DPW-controlled test partner signs in and sees their own gift (no change confirmed); a second account cannot see it; the private request link and all giving links still work.
+   Never map by name or a similar email. Anyone with two customers or subscriptions stays on the private request path until staff tidy the account. No sandbox users or keys ever go into production.
+5. Merge the portal with the button still hidden and the page's `data-auth-origin` / `data-public-key` (publishable key) and CSP `connect-src` set to the project origin. `portal-prod-on-<n>`. Verify in a DPW-controlled inbox: invite arrives from DPW's sender, link opens the exact return URL, password setup, reset, sign-in. Signed-in gift view needs that inbox to own a live monthly gift; never bind a real donor for testing and never confirm a change.
+6. Show the Partner sign-in button (remove `hidden` in `partnership.html`), merge, and check the live page on a phone and a desktop: button, sign-in page, giving links, private request link.
 
 ## Staff review
 Uncertain or stuck changes:
@@ -86,6 +92,6 @@ from public.dpw_changes where state in ('applying', 'review') order by created_a
 Look up the subscription in Stripe. If its price already shows the requested amount (metadata `dpw_portal_change` = the row id), set the row to `scheduled`. If not, either leave it and contact the partner, or apply the change by hand, then set `scheduled`. Never apply a second change on top.
 
 ## Turning self-service off (rollback)
-1. Set the function secret `DPW_PASSWORD_PORTAL=off` (Supabase → Edge Functions → Secrets, or `supabase secrets set DPW_PASSWORD_PORTAL=off`). The function answers 404 at once; the page shows "Couldn't open your partnership… contact DPW privately".
-2. Hide or remove the Partner sign-in button on `partnership.html` (revert the launch commit on `main`). The private request email stays.
-3. Leave everything else alone: subscriptions, changes already made (they are ordinary subscription prices that bill at the next renewal), the tables and Auth users. Reverting a confirmed change is a staff decision per partner.
+1. Push a tag `portal-prod-off-<n>` (or set `DPW_PASSWORD_PORTAL=off` in Supabase → Edge Functions → Secrets). The function answers 404 at once; signed-in partners see "Couldn't open your partnership… contact DPW privately".
+2. Hide the Partner sign-in button again (add `hidden` back in `partnership.html`, or revert the launch commit on `main`). The private request email stays.
+3. Leave everything else alone: subscriptions, changes already made (they are ordinary subscription prices that bill at the next renewal), the tables and Auth users. Reverting a confirmed change is a staff decision per partner. Turn it back on with `portal-prod-on-<n>`.
