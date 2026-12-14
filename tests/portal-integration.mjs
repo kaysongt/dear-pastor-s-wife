@@ -281,12 +281,35 @@ async function run() {
 
     // ---- Sign in and see only your own gift -------------------------------------------------
     async function signIn(page, email, password) {
-      await page.goto(SITE + '/partner-sign-in.html');
-      await page.fill('#dpw-partner-email', email);
-      await page.fill('#dpw-partner-password', password);
-      await page.click('#dpw-partner-login button');
-      await page.waitForFunction(() => !document.getElementById('dpw-partner-summary').hidden || /Couldn’t open/.test(document.getElementById('dpw-partner-status').textContent));
-      return page.textContent('#dpw-partner-summary');
+      const trace = [];
+      const watchResponse = (response) => {
+        const path = new URL(response.url()).pathname;
+        if (path === '/auth/v1/token' || path === '/functions/v1/dpw-password-portal') {
+          trace.push(`${path} ${response.request().method()} ${response.status()}`);
+        }
+      };
+      const watchFailure = (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === '/auth/v1/token' || path === '/functions/v1/dpw-password-portal') {
+          const reason = request.failure()?.errorText;
+          trace.push(`${path} ${request.method()} ${/^net::ERR_[A-Z_]+$/.test(reason ?? '') ? reason : 'request failed'}`);
+        }
+      };
+      page.on('response', watchResponse);
+      page.on('requestfailed', watchFailure);
+      try {
+        await page.goto(SITE + '/partner-sign-in.html');
+        await page.fill('#dpw-partner-email', email);
+        await page.fill('#dpw-partner-password', password);
+        await page.click('#dpw-partner-login button');
+        await page.waitForFunction(() => !document.getElementById('dpw-partner-summary').hidden || /Couldn’t open/.test(document.getElementById('dpw-partner-status').textContent));
+        const summary = await page.textContent('#dpw-partner-summary');
+        assert(summary, `sign-in did not return a gift overview: ${trace.join('; ') || 'no auth or portal response'}`);
+        return summary;
+      } finally {
+        page.off('response', watchResponse);
+        page.off('requestfailed', watchFailure);
+      }
     }
     const tab1 = await ctxA.newPage(), tabB = await ctxB.newPage();
     const subA0 = await s.subscriptions.retrieve(A.subscription);
