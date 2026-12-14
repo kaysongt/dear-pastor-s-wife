@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://*.supabase.co">
+  <title>Partner sign-in | Dear Pastor's Wife</title>
+  <link rel="stylesheet" href="partner-sign-in.css">
+  <script src="dpw-password-portal.js" defer></script>
+</head>
+<body>
+  <main id="manage-partnership">
+    <a href="partnership.html#manage-partnership">Back to Partnership</a>
+    <p class="eyebrow">Dear Pastor’s Wife · Partnership</p>
+    <h1>Manage my partnership</h1>
+    <p id="dpw-portal-unavailable">Partner sign-in isn’t open on this site yet. <a href="mailto:connect@dearpastorswife.org?subject=DPW%20partnership%20help">Contact DPW privately</a> for help with an existing gift.</p>
+    <div id="dpw-password-portal" hidden data-auth-origin="" data-public-key="">
+      <h2>Partner sign-in</h2>
+      <p>For existing monthly partners. See your current gift and next renewal, and change your monthly amount from your next renewal. Nothing is charged today.</p>
+      <form id="dpw-partner-login" method="post" action="#manage-partnership" hidden>
+        <label for="dpw-partner-email">Email</label>
+        <input id="dpw-partner-email" name="email" type="email" autocomplete="username" required maxlength="254">
+        <label for="dpw-partner-password">Password</label>
+        <input id="dpw-partner-password" name="password" type="password" autocomplete="current-password" required maxlength="72">
+        <button type="submit" class="button primary" disabled>Sign in</button>
+      </form>
+      <button id="dpw-partner-forgot-toggle" type="button" class="link" hidden>Forgot your password?</button>
+      <form id="dpw-partner-forgot" method="post" action="#manage-partnership" hidden>
+        <label for="dpw-partner-forgot-email">Email you give with</label>
+        <input id="dpw-partner-forgot-email" name="email" type="email" autocomplete="username" required maxlength="254">
+        <button type="submit" class="button primary">Email me a reset link</button>
+      </form>
+      <form id="dpw-partner-set-password" method="post" action="#manage-partnership" hidden>
+        <label for="dpw-partner-new-password">New password (at least 12 characters)</label>
+        <input id="dpw-partner-new-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="72">
+        <label for="dpw-partner-new-password-again">Type it again</label>
+        <input id="dpw-partner-new-password-again" name="again" type="password" autocomplete="new-password" required minlength="12" maxlength="72">
+        <button type="submit" class="button primary">Save password</button>
+      </form>
+      <p id="dpw-partner-status" role="status" aria-live="polite"></p>
+      <p id="dpw-partner-summary" hidden></p>
+      <form id="dpw-partner-change" method="post" action="#manage-partnership" hidden>
+        <label for="dpw-partner-amount">New monthly amount (USD)</label>
+        <input id="dpw-partner-amount" name="amount" inputmode="decimal" maxlength="8" required>
+        <button type="submit" class="button primary">Review change</button>
+      </form>
+      <button id="dpw-partner-confirm" type="button" class="button primary" hidden>Confirm change</button>
+      <button id="dpw-partner-signout" type="button" class="button ghost" hidden>Sign out</button>
+      <p class="note">New partner account? DPW sends you a private invitation by email. DPW will never ask for your password. <a href="mailto:connect@dearpastorswife.org?subject=DPW%20partner%20sign-in%20help">Contact DPW privately</a> if something looks wrong.</p>
+    </div>
+  </main>
+</body>
+</html>

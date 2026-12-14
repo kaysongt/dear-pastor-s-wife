@@ -1,0 +1,46 @@
+# Production steps for the partner portal on DPW Giving's Supabase project. Tag-triggered only;
+# the dpw-production environment accepts only portal-prod-* tags.
+#   portal-prod-inspect-<n>  read-only facts (yes/no, counts): run first
+#   portal-prod-deploy-<n>   migration if absent, function, non-secret config; portal stays OFF
+#   portal-prod-on-<n>       DPW_PASSWORD_PORTAL=live (needs DPW_PORTAL_LIVE_KEY in project secrets)
+#   portal-prod-off-<n>      DPW_PASSWORD_PORTAL=off (the off switch; touches no subscription)
+# Public logs: the script prints no keys, users, donor data or row contents.
+name: Partner portal production
+on:
+  push:
+    tags: ["portal-prod-*"]
+permissions:
+  contents: read
+concurrency:
+  group: partner-portal-production
+  cancel-in-progress: false
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    environment: dpw-production
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      DPW_SUPABASE_REF: ${{ vars.DPW_SUPABASE_REF }}
+      DPW_AUTH_CHANGES: ${{ vars.DPW_AUTH_CHANGES }}
+      DPW_AUTH_TEMPLATES: ${{ vars.DPW_AUTH_TEMPLATES }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: latest
+      - name: Run
+        run: |
+          case "$GITHUB_REF_NAME" in
+            portal-prod-inspect-*) mode=inspect ;;
+            portal-prod-deploy-*)  mode=deploy ;;
+            portal-prod-on-*)      mode=on ;;
+            portal-prod-off-*)     mode=off ;;
+            *) echo "Unknown tag"; exit 1 ;;
+          esac
+          node scripts/portal-production.mjs "$mode"

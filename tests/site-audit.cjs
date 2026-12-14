@@ -33,14 +33,21 @@ function page(file, query = '', failCrm = false, now = null, openRetreatFixture 
     return { ok: true, json: async () => [] };
   };
   w.addEventListener('error', e => errors.push(e.error));
-  w.eval(openRetreatFixture ? source.replace('archived: true', 'archived: false').replace('status: "full", art: "clay"', 'status: "open", art: "clay"') : source);
+  if (file !== 'partner-sign-in.html') w.eval(openRetreatFixture ? source.replace('archived: true', 'archived: false').replace('status: "full", art: "clay"', 'status: "open", art: "clay"') : source);
   return { dom, w, events, requests };
 }
 async function main() {
   let pages = 0;
   for (const file of fs.readdirSync(root).filter(f => f.endsWith('.html'))) {
     const p = page(file);
-    assert.ok(p.w.document.querySelector('#siteHeader'), `${file}: header rendered`);
+    if (file === 'partner-sign-in.html') {
+      // Password entry deliberately stays off the tracking-enabled public shell.
+      assert.deepEqual([...p.w.document.scripts].map((node) => node.getAttribute('src')), ['dpw-password-portal.js']);
+      assert.match(p.w.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content, /form-action 'none'/);
+      assert.ok(p.w.document.getElementById('dpw-password-portal').hidden);
+    } else {
+      assert.ok(p.w.document.querySelector('#siteHeader'), `${file}: header rendered`);
+    }
     for (const el of p.w.document.querySelectorAll('a[href],img[src],link[href],script[src]')) {
       const value = el.getAttribute('href') || el.getAttribute('src');
       if (!value || /^(https?:|mailto:|tel:|data:|#)/.test(value)) continue;
