@@ -203,6 +203,7 @@
       if (access) await request('/auth/v1/logout?scope=local',{},access).catch(() => {});
     },'Signed out on this device.');
   });
+  loginButton.disabled = false;
   root.hidden = false;
   byId('dpw-portal-unavailable').hidden = true;
   if (linkError) {
