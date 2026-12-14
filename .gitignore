@@ -1,2 +1,7 @@
 .DS_Store
 open-site.command
+
+# Local secrets for the sandbox test run (never commit)
+supabase/functions/.env.local
+supabase/.temp/
+supabase/.branches/

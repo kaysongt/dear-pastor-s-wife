@@ -1,31 +1,48 @@
 import { parseRequest } from '../dpw-monthly/core.mjs';
+
+// Any unexpected state stops the request and leaves it for DPW staff.
 export function requireReview(ok) {
   if (!ok) throw new Error('Staff review required');
 }
 export const normalize = (value) => value.trim().toLowerCase();
+
+// A partner must hold a confirmed Auth identity, signed in within the last ten minutes.
+// Staff identities (any dpw_role) are never accepted here: staff use the dashboards, not this portal.
 export function verifiedMember(user, now = Date.now()) {
   const age = now - Date.parse(user?.last_sign_in_at);
   requireReview(user?.email_confirmed_at && user.email && user.id && age >= 0 && age < 600000);
+  requireReview(!user.app_metadata?.dpw_role);
   return normalize(user.email);
 }
 
-// The private Giving record binds both identifiers. Never accept them from a form.
-export async function snapshot(stripe, user, records, products, live = false) {
+const clockOf = (customer) =>
+  typeof customer.test_clock === 'string' ? customer.test_clock : customer.test_clock?.id ?? null;
+
+// The private dpw_partners record binds the Auth user, email, customer and subscription.
+// Never accept any of those identifiers from the browser.
+// `clock` is only ever the sandbox test clock from the server's own configuration.
+export async function snapshot(stripe, user, records, { products, live, clock, now }) {
   const email = verifiedMember(user);
   requireReview(records.length === 1);
   const record = records[0];
   requireReview(record.user_id === user.id && record.email === email && record.verified === true);
-  const customers = await stripe.customers.list({ email, limit: 2 });
-  const c = customers.data[0];
+  clock = clock ?? null;
+  requireReview(live ? clock === null : clock === null || /^clock_[A-Za-z0-9]+$/.test(clock));
+  const c = await stripe.customers.retrieve(record.customer_id);
   requireReview(
-    !customers.has_more &&
-      customers.data.length === 1 &&
+    !c.deleted &&
       c.id === record.customer_id &&
       c.livemode === live &&
+      typeof c.email === 'string' &&
       c.email === email &&
       !c.delinquent &&
-      !c.balance,
+      !c.balance &&
+      clockOf(c) === clock,
   );
+  // Another customer with the same email means the mapping is ambiguous: staff decide.
+  // Stripe omits test-clock customers from this list unless the clock is named.
+  const sameEmail = await stripe.customers.list({ email, limit: 2, ...(clock ? { test_clock: clock } : {}) });
+  requireReview(!sameEmail.has_more && sameEmail.data.length === 1 && sameEmail.data[0].id === c.id);
   const list = await stripe.subscriptions.list({
     customer: c.id,
     status: 'all',
@@ -51,7 +68,10 @@ export async function snapshot(stripe, user, records, products, live = false) {
       !s.cancel_at &&
       !s.cancel_at_period_end &&
       !s.pause_collection &&
-      s.collection_method === 'charge_automatically' &&
+      (!s.trial_end || s.trial_end < now),
+  );
+  requireReview(
+    s.collection_method === 'charge_automatically' &&
       !s.automatic_tax?.enabled &&
       !s.discounts?.length &&
       !s.default_tax_rates?.length &&
@@ -68,7 +88,8 @@ export async function snapshot(stripe, user, records, products, live = false) {
       price.recurring.usage_type === 'licensed' &&
       Number.isSafeInteger(price.unit_amount) &&
       price.unit_amount > 0 &&
-      item.current_period_end > Date.now() / 1000 + 600,
+      Number.isSafeInteger(now) &&
+      item.current_period_end > now + 600,
   );
   return {
     customer: c.id,
@@ -81,14 +102,19 @@ export async function snapshot(stripe, user, records, products, live = false) {
     invoice: s.latest_invoice.id,
   };
 }
+
 export function quote(state, amount) {
   const input = parseRequest({ amount, attempt: crypto.randomUUID(), confirmNew: true });
   requireReview(input && input.cents !== state.current);
   return { ...state, requested: input.cents };
 }
-export async function scheduleChange(stripe, prior, fresh, key) {
+
+// Changes the price on the same subscription item with no proration: nothing is invoiced today,
+// the current paid period is untouched, and the next renewal invoice bills the new amount.
+// One idempotent call, so a retried or lost confirmation can never create a second change.
+export async function applyChange(stripe, prior, fresh, key, now) {
   requireReview(
-    Object.keys(fresh).every((k) => prior[k] === fresh[k]) && fresh.renewal > Date.now() / 1000 + 600,
+    Object.keys(fresh).every((k) => prior[k] === fresh[k]) && fresh.renewal > now + 600,
   );
   requireReview(
     Number.isSafeInteger(prior.requested) &&
@@ -96,57 +122,43 @@ export async function scheduleChange(stripe, prior, fresh, key) {
       prior.requested <= 1000000 &&
       prior.requested !== fresh.current,
   );
-  const schedules = stripe.subscriptionSchedules;
-  const attached = await schedules.create(
-    { from_subscription: fresh.subscription },
-    { idempotencyKey: key + '-attach' },
-  );
-  const phase = attached.phases[0];
-  requireReview(
-    attached.subscription === fresh.subscription &&
-      attached.phases.length === 1 &&
-      phase.end_date === fresh.renewal &&
-      phase.items.length === 1 &&
-      phase.items[0].price === fresh.price &&
-      phase.items[0].quantity === 1,
-  );
-  const updated = await schedules.update(
-    attached.id,
+  const updated = await stripe.subscriptions.update(
+    fresh.subscription,
     {
-      end_behavior: 'release',
-      proration_behavior: 'none',
-      phases: [
+      items: [
         {
-          start_date: phase.start_date,
-          end_date: fresh.renewal,
-          items: [{ price: fresh.price, quantity: 1 }],
-          proration_behavior: 'none',
-        },
-        {
-          start_date: fresh.renewal,
-          duration: { interval: 'month', interval_count: 1 },
-          items: [
-            {
-              price_data: {
-                product: fresh.product,
-                currency: 'usd',
-                recurring: { interval: 'month' },
-                unit_amount: prior.requested,
-              },
-              quantity: 1,
-            },
-          ],
-          proration_behavior: 'none',
+          id: fresh.item,
+          quantity: 1,
+          price_data: {
+            product: fresh.product,
+            currency: 'usd',
+            recurring: { interval: 'month', interval_count: 1 },
+            unit_amount: prior.requested,
+          },
         },
       ],
+      proration_behavior: 'none',
+      metadata: { dpw_portal_change: key },
     },
-    { idempotencyKey: key + '-phases' },
+    { idempotencyKey: 'dpw-portal-' + key },
   );
+  const item = updated.items?.data?.[0];
+  const latest = typeof updated.latest_invoice === 'string' ? updated.latest_invoice : updated.latest_invoice?.id;
   requireReview(
-    updated.subscription === fresh.subscription &&
-      updated.phases.length === 2 &&
-      updated.phases[1].start_date === fresh.renewal &&
-      updated.phases.every((p) => p.items.length === 1),
+    updated.id === fresh.subscription &&
+      updated.status === 'active' &&
+      !updated.schedule &&
+      !updated.pending_update &&
+      latest === fresh.invoice &&
+      updated.items.data.length === 1 &&
+      item.id === fresh.item &&
+      item.quantity === 1 &&
+      item.current_period_end === fresh.renewal &&
+      item.price.product === fresh.product &&
+      item.price.unit_amount === prior.requested &&
+      item.price.currency === 'usd' &&
+      item.price.recurring?.interval === 'month' &&
+      item.price.recurring.interval_count === 1,
   );
-  return updated.id;
+  return item.price.id;
 }

@@ -1,4 +1,51 @@
+# Local test stack only (`supabase start`). Hosted projects ignore this file unless it is pushed:
+# production Auth settings are set in the DPW project's dashboard (see DPW-PASSWORD-PORTAL.md).
 project_id = "dpw-monthly"
+
+[api]
+port = 54321
+
+[db]
+port = 54322
+
+[studio]
+enabled = false
+
+[inbucket]
+# Mailpit catches every local Auth email; nothing leaves the machine.
+enabled = true
+port = 54324
+
+[auth]
+# Localhost is allowed here because this file only configures the local test stack.
+site_url = "http://127.0.0.1:8787"
+additional_redirect_urls = ["http://127.0.0.1:8787/partner-sign-in.html"]
+jwt_expiry = 900
+enable_refresh_token_rotation = true
+# Partners never sign themselves up: staff invite verified partners only.
+enable_signup = false
+minimum_password_length = 12
+
+[auth.rate_limit]
+email_sent = 30
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+secure_password_change = false
+max_frequency = "1s"
+otp_expiry = 3600
+
+[auth.email.template.invite]
+subject = "Your Dear Pastor's Wife partner account"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Dear Pastor's Wife partner password"
+content_path = "./supabase/templates/recovery.html"
+
+[edge_runtime]
+policy = "per_worker"
 
 [functions.dpw-password-portal]
 verify_jwt = true

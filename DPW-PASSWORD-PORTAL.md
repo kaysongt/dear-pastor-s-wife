@@ -1,11 +1,80 @@
-# Partner password pilot
-The existing Partnership page stays live with the private request path. This branch stages a separate, first-party sign-in screen to be linked from that section only after release approval. It contains no tracking scripts or real Auth configuration. The Edge Function accepts only a restricted Stripe **test** key; do not turn this branch into a public or live portal as-is.
+# Manage my partnership — partner sign-in
 
-## Isolated setup
-1. Use the approved private DPW Supabase sandbox. Verify existing schema against the included additive pilot migration before applying it; do not reapply it to an existing pilot schema. Keep RLS enabled, public signup disabled, and use confirmed Auth users provisioned by a staff admin. Provision a synthetic partner and bind their immutable Auth user ID, normalized verified email, Stripe test customer, and single existing monthly test subscription. Never enroll donors based only on spelling or put passwords in source. Use the provider's approved private invite/password recovery process; the pilot UI directs recovery to staff. Staff access is separate.
-2. Configure the verified preview HTTPS origin, Supabase public project key (publishable key only), and dashboard-managed provider rate limits. Populate the sign-in page’s two empty attributes and remove the Partnership link’s hidden attribute only in that preview. Set DPW_PASSWORD_PORTAL=sandbox, DPW_PORTAL_ORIGIN, DPW_SANDBOX_ACCOUNT, DPW_PRODUCTS and DPW_PORTAL_TEST_KEY in the sandbox secret store; the Stripe key needs only relevant test Customers/Subscriptions/Schedules/Prices access. Verify the project Stripe account scope and existing subscription before any test. Keep verify_jwt enabled.
-3. Host the preview privately. Use a new clock-backed synthetic subscription at $100, sign in with the synthetic account, preview $250 at the next renewal and confirm. Verify exactly one subscription/item, no new immediate charge or invoice, and one paid $250 next invoice after clock advancement. Repeat a lost confirmation and a second tab; they must not add a second schedule. Verify a different confirmed account cannot see or change the first account's subscription. Confirm OTP/password invites and recovery delivery separately before giving any DPW user access. No email marketing or receipt changes included.
-4. Review failed renewals, duplicate partner mappings and uncertain Stripe writes with staff. When approved, implement and review a distinct least-privilege live binding; do not replace a test secret with a live one in this function. Reconcile the signed invoice through the existing private ledger before launch. Preserve all preset links, public one-time giving, the newsletter and devotional. No tax settings are changed.
+Existing monthly partners sign in with their own email and password at `partner-sign-in.html`, see their current monthly gift and next renewal, preview a new monthly amount, and confirm it. The change is made on the **same Stripe subscription item** with `proration_behavior: none`: nothing is charged today, the paid period is untouched, and the next renewal invoice bills the new amount. No second subscription is ever created.
 
-## Rollback
-Remove the pilot link and turn off DPW_PASSWORD_PORTAL. Do not cancel subscriptions or undo scheduled changes without an explicit reviewed plan. The public private-request path is unaffected.
+The public giving links, one-time gift, donor logging, receipts, newsletter, devotional teaser and the private "Request a change privately" email stay exactly as they are. The sign-in page has no analytics or third-party scripts.
+
+## How it is built
+
+| Piece | What it does |
+|---|---|
+| `partner-sign-in.html` + `dpw-password-portal.js` | Sign-in, "Forgot your password?", choose-password (invite/reset links), gift summary, preview, confirm. Tokens stay in page memory only. Accepts a hosted `https://<ref>.supabase.co` backend; a local `http://127.0.0.1` backend only when the page itself is served from localhost. |
+| Supabase Auth | Passwords (min 12 chars), invite and reset emails, sessions. Public sign-up is **off**: staff invite verified partners only. |
+| `supabase/functions/dpw-password-portal` | `overview`, `quote`, `confirm`. JWT verification on. Answers 404 unless fully configured. |
+| `supabase/functions/_shared/portal.mjs` | The rules: identity, mapping, Stripe checks, the one change. |
+| `supabase/migrations/202612140001_dpw_partner_portal.sql` | `dpw_partners` (mapping) and `dpw_changes` (every preview/confirmation). RLS on; no browser role can read either table. |
+| `supabase/templates/*.html` | Invite and reset emails. The link carries a one-time token hash that is used only when the partner submits a new password (mail scanners that open links can't spend it). |
+
+### Safety rules (each one sends the request to staff instead of guessing)
+- The partner must have a confirmed email, a sign-in less than 10 minutes old, and no staff role. Staff (Fifi) use the Stripe and Supabase dashboards; a staff identity is refused by the portal.
+- Exactly one verified `dpw_partners` row may match **either** the Auth user ID **or** the email, and both must agree. The Stripe customer and subscription IDs come only from that row, never from the browser.
+- The Stripe customer must have that email, no other customer may share it, it must be in the right mode (live/sandbox), not delinquent, no balance. In the sandbox the customer must belong to the configured test clock (`DPW_TEST_CLOCK`, set only in server config) and the duplicate lookup filters by that clock, because Stripe leaves test-clock customers out of email searches otherwise.
+- One active monthly USD subscription, one item, quantity 1, last invoice paid, no schedule, discount, tax, pause, trial or pending cancellation, product on the allow-list, renewal more than 10 minutes away.
+- A preview lasts 5 minutes. Confirming re-reads Stripe and must match the preview exactly, then claims the change in the database. A unique index allows **one** applied/applying/uncertain change per subscription renewal, so a double-click, a second tab or a second preview cannot apply another.
+- The Stripe call uses an idempotency key from the preview's reference, so a retried or lost confirmation replays the same result. If the outcome is uncertain the record moves to `review`, the partner is told it's with the DPW team, and nothing else can be changed until staff resolve it.
+
+## Testing (no live money, no paid plans)
+
+Offline (any machine, deps outside the web root):
+
+```powershell
+npm install --prefix ../dpw-pilot-deps jsdom@29.1.1 stripe@23.2.0 playwright@1.66.0 @electric-sql/pglite@0.6.3
+$env:NODE_PATH=(Resolve-Path ../dpw-pilot-deps/node_modules).Path
+node tests/password-portal.cjs
+node --test tests/portal-core.test.mjs
+node tests/site-audit.cjs
+deno check --no-lock supabase/functions/dpw-password-portal/index.ts
+```
+
+End to end (`tests/portal-integration.mjs`): local Supabase in Docker with Mailpit, DPW's Stripe **sandbox** on a new test clock, two fictional `@example.com` partners ($100 and $50) and a staff identity, real browser. It checks invite → password setup (link works once), sign-in, $100 → $250 preview, double-click + second tab + lost confirmation (one update, same subscription item, no invoice today), partner B can't see or confirm A's change, an uncertain (`applying`) change blocks further changes and shows "with the DPW team", no/forged/signed-out/stale tokens and staff are refused, password reset via Mailpit (old password and old sessions stop working; unknown address gets no email), then advances the clock and requires exactly one **paid** $250 `subscription_cycle` invoice and exactly two payments ($100, $250) on the same subscription, with B renewing unchanged at $50.
+
+Either run it on GitHub's runner (Docker is available there): add environment `dpw-sandbox` with secrets `DPW_SETUP_KEY` and `DPW_PORTAL_TEST_KEY` and variables `DPW_SANDBOX_ACCOUNT` and `DPW_PRODUCTS`, then push a tag `portal-sandbox-<n>` (`.github/workflows/partner-portal-sandbox.yml`). Or locally with Docker:
+
+```powershell
+supabase start
+node tests/portal-integration.mjs setup      # with the four DPW_* values in the environment
+supabase functions serve --env-file supabase/functions/.env.local
+node tests/portal-integration.mjs run
+node tests/portal-integration.mjs cleanup    # deletes the test clock and its fictional data
+```
+
+Localhost is allowed only in this test setup: `supabase/config.toml` (local stack only), the page CSP/backend injected by the test server, `DPW_LOCAL_TEST=1` with sandbox mode in the function. Production stays HTTPS-only and the function accepts only `https://dearpastorswife.org` in live mode.
+
+Real email: Mailpit proves the flow, not delivery. Before launch, configure DPW's sender as custom SMTP on the production project and send one reset to a DPW-controlled inbox; confirm it arrives (not spam), the link opens `https://dearpastorswife.org/partner-sign-in.html` and a password can be set.
+
+## Production setup (only after the sandbox run passes)
+
+1. **Supabase project** for DPW (not either Cozy free slot that's already in use). Apply the migration. Auth: sign-ups off, minimum password length 12, Site URL `https://dearpastorswife.org`, redirect allow-list exactly `https://dearpastorswife.org/partner-sign-in.html`, OTP expiry 3600 s, custom SMTP = DPW's sender, invite and recovery templates from `supabase/templates`, default rate limits or stricter.
+2. **Stripe**: a restricted **live** key with the same permissions the sandbox key passed with (Customers read, Subscriptions write, Prices/Products as Stripe requires for inline `price_data`, Invoices read, Account read). Nothing else.
+3. **Function secrets**, entered by the owner in the Supabase secret store (never in source or chat): `DPW_PASSWORD_PORTAL=live`, `DPW_PORTAL_ORIGIN=https://dearpastorswife.org`, `DPW_PORTAL_LIVE_KEY`, `DPW_LIVE_ACCOUNT`, `DPW_PRODUCTS` (every live product the monthly preset links use). Deploy with `verify_jwt` on.
+4. **Partner mappings**: for each partner, staff check in Stripe that the customer has exactly one active monthly subscription and the email is theirs; invite the email from Supabase Auth; then insert the row:
+   ```sql
+   insert into public.dpw_partners (customer_id, subscription_id, user_id, email, full_name, verified, verified_by, verified_at)
+   values ('cus_…', 'sub_…', '<auth user id>', lower('<email>'), '<name>', true, '<staff name>', now());
+   ```
+   Never map by name or a similar email. Anyone with two customers or subscriptions stays on the private request path until staff tidy the account.
+5. **Page**: set `data-auth-origin` and `data-public-key` (publishable key) on `partner-sign-in.html`, narrow its CSP `connect-src` to the project origin, and remove `hidden` from the Partner sign-in button in `partnership.html`. Merging to `main` publishes it.
+6. **Check**: phone and desktop layout; a DPW-controlled test partner signs in and sees their own gift (no change confirmed); a second account cannot see it; the private request link and all giving links still work.
+
+## Staff review
+Uncertain or stuck changes:
+```sql
+select id, user_id, state, terms->>'subscription' sub, terms->>'requested' cents, created_at
+from public.dpw_changes where state in ('applying', 'review') order by created_at;
+```
+Look up the subscription in Stripe. If its price already shows the requested amount (metadata `dpw_portal_change` = the row id), set the row to `scheduled`. If not, either leave it and contact the partner, or apply the change by hand, then set `scheduled`. Never apply a second change on top.
+
+## Turning self-service off (rollback)
+1. Set the function secret `DPW_PASSWORD_PORTAL=off` (Supabase → Edge Functions → Secrets, or `supabase secrets set DPW_PASSWORD_PORTAL=off`). The function answers 404 at once; the page shows "Couldn't open your partnership… contact DPW privately".
+2. Hide or remove the Partner sign-in button on `partnership.html` (revert the launch commit on `main`). The private request email stays.
+3. Leave everything else alone: subscriptions, changes already made (they are ordinary subscription prices that bill at the next renewal), the tables and Auth users. Reverting a confirmed change is a staff decision per partner.
