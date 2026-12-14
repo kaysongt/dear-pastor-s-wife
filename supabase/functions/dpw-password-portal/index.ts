@@ -10,6 +10,11 @@ const products = env('DPW_PRODUCTS').split(',').filter((id) => /^prod_[A-Za-z0-9
 const enabled = env('DPW_PASSWORD_PORTAL') === 'sandbox' &&
   /^rk_test_/.test(key) && /^acct_[A-Za-z0-9]+$/.test(testAccount) &&
   products.length > 0 && /^https:\/\/[a-z0-9.-]+$/.test(origin);
+type ChangeRecord = {
+  id: string;
+  state: 'preview' | 'applying' | 'review' | 'scheduled';
+  terms: ReturnType<typeof quote> & Record<string, unknown>;
+};
 const noStore = { 'Cache-Control': 'no-store', Vary: 'Origin' };
 const cors = {
   ...noStore,
@@ -70,14 +75,14 @@ Deno.serve(async (req) => {
     }
     if (input.action === 'quote') {
       const terms = quote(await fresh(), input.amount);
-      const record = requireData(await db.from('dpw_changes')
+      const record = requireData<{id: string}>(await db.from('dpw_changes')
         .insert({ user_id:user.id, terms, expires_at:new Date(Date.now() + 300000).toISOString() })
         .select('id').single());
       return reply({ reference:record.id, current:terms.current, requested:terms.requested, renewal:terms.renewal });
     }
     check(input.action === 'confirm' && typeof input.reference === 'string' &&
       /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.reference));
-    const record = requireData(await db.from('dpw_changes').select('*')
+    const record = requireData<ChangeRecord>(await db.from('dpw_changes').select('id,state,terms')
       .eq('id',input.reference).eq('user_id',user.id).single());
     check(record.terms.subscription === rows[0].subscription_id);
     if (record.state === 'scheduled') return reply({ scheduled:true });
