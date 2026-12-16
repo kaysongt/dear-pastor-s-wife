@@ -20,8 +20,7 @@ async function stripeGet(path: string, query?: URLSearchParams) {
   return await response.json();
 }
 const expectedAccount = env("DPW_BOOK_STRIPE_ACCOUNT");
-const account = await stripeGet("/v1/account");
-if(account.id !== expectedAccount) throw new Error("Wrong Stripe account");
+if(!/^acct_[A-Za-z0-9]+$/.test(expectedAccount)) throw new Error("Invalid expected Stripe account");
 const sb = createClient(env("SUPABASE_URL"),env("SUPABASE_SERVICE_ROLE_KEY"),{auth:{persistSession:false}});
 const from = env("DPW_BOOK_SENDER");
 const replyTo = env("DPW_BOOK_REPLY_TO");
@@ -31,7 +30,7 @@ async function rpc(name: string, args: Record<string,string>) {
 }
 Deno.serve(devotional({
   secret:env("DPW_BOOK_DOWNLOAD_KEY"),webhookSecret:env("DPW_BOOK_STRIPE_WEBHOOK_SECRET"),
-  live,link:env("DPW_BOOK_PAYMENT_LINK"),price:env("DPW_BOOK_PRICE"),product:env("DPW_BOOK_PRODUCT"),
+  live,expectedAccount,link:env("DPW_BOOK_PAYMENT_LINK"),price:env("DPW_BOOK_PRICE"),product:env("DPW_BOOK_PRODUCT"),
   publicUrl:env("DPW_BOOK_PUBLIC_DOWNLOAD_URL"),
   retrieve:(id:string)=>stripeGet("/v1/checkout/sessions/"+encodeURIComponent(id), new URLSearchParams([["expand[]","line_items"],["expand[]","payment_intent.latest_charge"]])),
   claim:(id:string)=>rpc("dpw_devotional_claim",{p_order:id}),
