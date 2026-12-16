@@ -52,6 +52,35 @@
     "sameAs": ["https://www.youtube.com/@DearPastorsWife"]
   }
   </script>
+  <style>
+    #delivered-from-opinions { scroll-margin-top: 7rem; }
+    #delivered-from-opinions .devotional-buy {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: .5rem;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 48px;
+      padding: .75rem 1rem;
+      border: 2px solid #601938;
+      border-radius: 999px;
+      background: #601938;
+      color: #fff;
+      font-weight: 800;
+      text-align: center;
+      text-decoration: none;
+      transform: none;
+    }
+    #delivered-from-opinions .devotional-buy:hover {
+      background: #471229;
+      border-color: #471229;
+    }
+    #delivered-from-opinions .devotional-buy:focus-visible {
+      outline: 3px solid #601938;
+      outline-offset: 3px;
+    }
+  </style>
 </head>
 <body data-page="home">
   <div data-chrome="top"></div>
@@ -152,12 +181,12 @@
         </div>
       </article>
       <div class="resource-grid">
-        <article class="resource-card reveal" id="delivered-from-opinions" aria-labelledby="opinions-devotional-title">
+        <article class="resource-card" id="delivered-from-opinions" aria-labelledby="opinions-devotional-title">
           <div class="resource-top"><span class="resource-type">Digital devotional</span></div>
           <h3 id="opinions-devotional-title">Delivered from Opinions</h3>
           <p>A new digital devotional from Dear Pastor’s Wife.</p>
           <p>After payment is confirmed, we’ll email a private PDF download link to the address you use at checkout.</p>
-          <a class="button primary" href="https://buy.stripe.com/28E4gz5LO2Nb8oq8uF6Vq0m">Buy for $7.99 USD <span aria-hidden="true">→</span></a>
+          <a class="devotional-buy" href="https://buy.stripe.com/28E4gz5LO2Nb8oq8uF6Vq0m">Buy for $7.99 USD <span aria-hidden="true">→</span></a>
         </article>
         <article class="resource-card reveal">
           <div class="resource-top"><span class="resource-type">Book</span></div>
