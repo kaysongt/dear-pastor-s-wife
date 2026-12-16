@@ -53,6 +53,23 @@
   }
   </script>
   <style>
+    body[data-page="home"] #announceBar { display: none; }
+    .devotional-banner {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+      gap: .45rem 1rem; padding: .65rem 1rem; text-align: center;
+      background: linear-gradient(90deg, #361525, #601938, #762c4d);
+      color: #fff7ed;
+    }
+    .devotional-banner strong { font-size: 1rem; }
+    .devotional-banner .announce-tag { white-space: nowrap; }
+    .devotional-banner a {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; padding: .25rem .9rem; white-space: nowrap;
+      border-radius: 999px; background: #fff2df; color: #601938;
+      font-weight: 800; text-decoration: none;
+    }
+    .devotional-banner a:hover { background: #fff; text-decoration: underline; }
+    .devotional-banner a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
     #delivered-from-opinions { scroll-margin-top: 7rem; }
     #delivered-from-opinions .devotional-buy {
       display: inline-flex;
@@ -83,6 +100,11 @@
   </style>
 </head>
 <body data-page="home">
+  <aside class="devotional-banner" aria-label="Featured devotional">
+    <span class="announce-tag">New devotional</span>
+    <strong>Delivered from Opinions</strong>
+    <a href="#delivered-from-opinions">Get the devotional <span aria-hidden="true">&nbsp;→</span></a>
+  </aside>
   <div data-chrome="top"></div>
 
   <main id="top">
