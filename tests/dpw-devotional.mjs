@@ -10,7 +10,7 @@ const session={id,status:'complete',mode:'payment',payment_status:'paid',livemod
 function setup() {
  let time=clock, existing=false, current=structuredClone(session), broken=false;
  const mails=[], calls=[];
- const handler=devotional({secret:'x'.repeat(32),webhookSecret:w,link:'plink_book',price:'price_book',product:'prod_book',live:false,publicUrl:ep,
+ const handler=devotional({secret:'x'.repeat(32),webhookSecret:w,link:'plink_book',price:'price_book',product:'prod_book',expectedAccount:'acct_fixture',live:false,publicUrl:ep,
  retrieve:async x=>{calls.push(x);return current},claim:async()=>existing?{state:'sent'}:{state:'claimed',first_claimed_at:new Date(clock*1000).toISOString(),lease_id:'abc'},
  done:async()=>{existing=true},release:async()=>{},now:()=>time,
  send:async(...a)=>{if(broken)throw Error();mails.push(a)},readPdf:async()=>'%PDF-1.7'});
@@ -22,7 +22,7 @@ function setup() {
  return {handler,fire,mails,calls,time:x=>time=x,broken:x=>broken=x,state:()=>current,edit:f=>f(current)};
 }
 test('paid card event delivers one private PDF and replay does not send again',async()=>{
- const f=setup();assert.equal((await f.fire()).status,204);assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,1);
+ const f=setup();assert.equal((await f.fire({account:'acct_fixture'})).status,204);assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,1);
  const [to,url,key]=f.mails[0];assert.equal(to,'buyer@example.com');assert.equal(key,'dpw-devotional-'+id);
  const response=await f.handler(new Request(url));assert.equal(response.status,200);assert.equal(await response.text(),'%PDF-1.7');assert.match(response.headers.get('cache-control'),/no-store/);
 });
@@ -31,7 +31,7 @@ test('pending ACH sends nothing and paid async event delivers once',async()=>{
  assert.equal((await f.fire({type:'checkout.session.async_payment_succeeded'})).status,204);assert.equal(f.mails.length,1);
 });
 test('ignores other products, failed payments and mode and validates authoritative payment fields',async()=>{
- for(const [event,partial] of [[{type:'checkout.session.async_payment_failed'},{}],[{livemode:true},{}],[{},{payment_link:'plink_donation'}]]){
+ for(const [event,partial] of [[{type:'checkout.session.async_payment_failed'},{}],[{livemode:true},{}],[{account:'acct_wrong'},{}],[{},{payment_link:'plink_donation'}]]){
   const f=setup();assert.equal((await f.fire(event,partial)).status,204);assert.deepEqual(f.calls,[]);
  }
  for (const edit of [s=>s.amount_total=800,s=>s.currency='gbp',s=>s.line_items.data[0].price.id='price_donation',s=>s.payment_intent.latest_charge.amount_refunded=1,s=>s.payment_intent.latest_charge.disputed=true,s=>s.mode='subscription']){
