@@ -3,8 +3,8 @@ import {createHmac} from 'node:crypto';
 import {test} from 'node:test';
 import {devotional} from '../supabase/functions/dpw-devotional/core.mjs';
 const clock=1797440000, w='whsec_fake_fixture_only', ep='https://example.com/download', id='cs_test_paid1';
-const session={id,status:'complete',mode:'payment',payment_status:'paid',livemode:false,payment_link:'plink_book',currency:'usd',amount_total:799,
- line_items:{has_more:false,data:[{quantity:1,price:{id:'price_book',product:'prod_book'}}]},
+const session={id,status:'complete',mode:'payment',payment_status:'paid',livemode:false,payment_link:'plink_book',currency:'usd',amount_total:799,amount_subtotal:799,total_details:{amount_tax:0,amount_discount:0,amount_shipping:0},
+ line_items:{has_more:false,data:[{quantity:1,amount_subtotal:799,price:{id:'price_book',product:'prod_book'}}]},
  payment_intent:{status:'succeeded',latest_charge:{paid:true,amount_refunded:0,disputed:false}},
  customer_details:{email:'buyer@example.com'}};
 function setup() {
@@ -19,7 +19,7 @@ function setup() {
   const sig=createHmac('sha256',key).update(`${ts}.${body}`).digest('hex');
   return handler(new Request(ep,{method:'POST',headers:{'Stripe-Signature':`t=${ts},v1=${sig}`},body}));
  }
- return {handler,fire,mails,calls,time:x=>time=x,broken:x=>broken=x,edit:f=>f(current)};
+ return {handler,fire,mails,calls,time:x=>time=x,broken:x=>broken=x,state:()=>current,edit:f=>f(current)};
 }
 test('paid card event delivers one private PDF and replay does not send again',async()=>{
  const f=setup();assert.equal((await f.fire()).status,204);assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,1);
@@ -35,7 +35,7 @@ test('ignores other products, failed payments and mode and validates authoritati
   const f=setup();assert.equal((await f.fire(event,partial)).status,204);assert.deepEqual(f.calls,[]);
  }
  for (const edit of [s=>s.amount_total=800,s=>s.currency='gbp',s=>s.line_items.data[0].price.id='price_donation',s=>s.payment_intent.latest_charge.amount_refunded=1,s=>s.payment_intent.latest_charge.disputed=true,s=>s.mode='subscription']){
-  const f=setup();f.edit(edit);assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,0);
+  const f=setup();f.edit(edit);assert.equal((await f.fire()).status,(f.state().payment_intent.latest_charge.amount_refunded>0||f.state().payment_intent.latest_charge.disputed)?204:503);assert.equal(f.mails.length,0);
  }
 });
 test('rejects wrong signature and timestamps before reaching Stripe',async()=>{
@@ -52,4 +52,9 @@ test('unsigned, changed, expired and post-refund links cannot download',async()=
 test('delivery failure asks Stripe to retry instead of silently marking sent',async()=>{
  const f=setup();f.broken(true);assert.equal((await f.fire()).status,503);assert.equal(f.mails.length,0);
  f.broken(false);assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,1);
+});
+
+test('paid exclusive or inclusive tax preserves exact 799 base; discounts cannot masquerade as tax',async()=>{
+ for (const total of [799,865]) { const f=setup(); f.edit(s=>{s.amount_total=total;s.total_details.amount_tax=66}); assert.equal((await f.fire()).status,204);assert.equal(f.mails.length,1); }
+ const f=setup();f.edit(s=>{s.amount_total=865;s.total_details.amount_tax=66;s.total_details.amount_discount=5});assert.equal((await f.fire()).status,503);assert.equal(f.mails.length,0);
 });
