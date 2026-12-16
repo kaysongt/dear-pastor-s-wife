@@ -10,9 +10,17 @@ export function devotional({secret,webhookSecret,link,price,product,live,publicU
   if (!secret || secret.length<32 || !webhookSecret || !link || !price || !product || !publicUrl) throw Error('Missing devotional configuration');
   const tk=importKey(secret), wk=importKey(webhookSecret);
   const sessionId = s=>/^cs_(?:test|live)_[A-Za-z0-9]+$/.test(s??'') && s.startsWith(live?'cs_live_':'cs_test_');
+  const charge = s => s.payment_intent?.latest_charge;
+  const revoked = s => charge(s)?.amount_refunded > 0 || charge(s)?.disputed === true;
+  const validTotal = s => {
+    const tax = s.total_details?.amount_tax;
+    return s.amount_subtotal === 799 && Number.isSafeInteger(tax) && tax >= 0 &&
+      s.total_details?.amount_discount === 0 && (s.total_details?.amount_shipping === 0 || s.total_details?.amount_shipping === null) &&
+      (s.amount_total === 799 || s.amount_total === 799 + tax);
+  };
   const paid = (s,id) => s.id===id && s.status==='complete' && s.mode==='payment' && s.payment_status==='paid' && s.livemode===live &&
-    s.payment_link===link && s.currency==='usd' && s.amount_total===799 && s.line_items?.has_more===false &&
-    s.line_items.data.length===1 && s.line_items.data[0].quantity===1 &&
+    s.payment_link===link && s.currency==='usd' && validTotal(s) && s.line_items?.has_more===false &&
+    s.line_items.data.length===1 && s.line_items.data[0].quantity===1 && s.line_items.data[0].amount_subtotal===799 &&
     s.line_items.data[0].price?.id===price && s.line_items.data[0].price?.product===product &&
     s.payment_intent?.status==='succeeded' && s.payment_intent.latest_charge?.paid===true &&
     s.payment_intent.latest_charge?.amount_refunded===0 && s.payment_intent.latest_charge?.disputed===false;
@@ -35,7 +43,8 @@ export function devotional({secret,webhookSecret,link,price,product,live,publicU
       const es=e.data?.object;
       if (!EVENTS.has(e.type)||e.livemode!==live||es?.payment_link!==link||es.payment_status!=='paid'||!sessionId(es.id)) return new Response(null,{status:204});
       const s=await retrieve(es.id);
-      if (!paid(s,es.id)) return new Response(null,{status:204});
+      if (revoked(s)) return new Response(null,{status:204});
+      if (!paid(s,es.id)) return fail('Paid order requires review',503);
       const email=s.customer_details?.email;
       if (typeof email!=='string'||email.length>254||!/^\S+@\S+\.\S+$/.test(email)) return fail('Delivery requires review',503);
       const token=await claim(s.id);
