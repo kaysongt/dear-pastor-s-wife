@@ -6,8 +6,8 @@ const hex = bytes => [...new Uint8Array(bytes)].map(n=>n.toString(16).padStart(2
 const importKey = secret => crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
 const sign = async (key,payload) => hex(await crypto.subtle.sign('HMAC',key,enc.encode(payload)));
 const verify = (key,payload,sig) => /^[0-9a-f]{64}$/.test(sig) && crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),enc.encode(payload));
-export function devotional({secret,webhookSecret,link,price,product,live,publicUrl,retrieve,claim,release,done,send,readPdf,now=()=>Math.floor(Date.now()/1000)}) {
-  if (!secret || secret.length<32 || !webhookSecret || !link || !price || !product || !publicUrl) throw Error('Missing devotional configuration');
+export function devotional({secret,webhookSecret,link,price,product,expectedAccount,live,publicUrl,retrieve,claim,release,done,send,readPdf,now=()=>Math.floor(Date.now()/1000)}) {
+  if (!secret || secret.length<32 || !webhookSecret || !link || !price || !product || !expectedAccount || !publicUrl) throw Error('Missing devotional configuration');
   const tk=importKey(secret), wk=importKey(webhookSecret);
   const sessionId = s=>/^cs_(?:test|live)_[A-Za-z0-9]+$/.test(s??'') && s.startsWith(live?'cs_live_':'cs_test_');
   const charge = s => s.payment_intent?.latest_charge;
@@ -41,7 +41,7 @@ export function devotional({secret,webhookSecret,link,price,product,live,publicU
       if (!signatures.includes(true)) return fail('Invalid signature',400);
       let e; try{e=JSON.parse(raw)}catch{return fail('Invalid payload')};
       const es=e.data?.object;
-      if (!EVENTS.has(e.type)||e.livemode!==live||es?.payment_link!==link||es.payment_status!=='paid'||!sessionId(es.id)) return new Response(null,{status:204});
+      if (!EVENTS.has(e.type)||(e.account!==undefined&&e.account!==expectedAccount)||e.livemode!==live||es?.payment_link!==link||es.payment_status!=='paid'||!sessionId(es.id)) return new Response(null,{status:204});
       const s=await retrieve(es.id);
       if (revoked(s)) return new Response(null,{status:204});
       if (!paid(s,es.id)) return fail('Paid order requires review',503);
