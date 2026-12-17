@@ -69,6 +69,7 @@ async function setup() {
     assert(monthly.data.some((x) => x.currency === 'usd' && x.recurring?.interval === 'month'), `${id} has no active monthly USD price`);
   }
   const product = products[0];
+  await clearEarlierFixtures(s);
   // A throwaway product for partner D only: archiving it later makes Stripe refuse D's change
   // after the portal has claimed it, which is a genuinely uncertain outcome.
   const fixtureProduct = (await s.products.create({ name: 'DPW portal fixture (delete with clock)', metadata: { dpw_fixture: 'portal-sandbox' } })).id;
@@ -79,12 +80,17 @@ async function setup() {
     frozen_time: Math.floor(Date.now() / 1000),
     name: 'DPW portal ' + new Date().toISOString().slice(0, 16),
   });
+  // A Stripe test clock holds at most 3 customers: A, B and D share the run's clock; C, used only
+  // to try the portal key's permissions, gets its own clock, deleted once the check is done.
+  const preflightClock = await s.testHelpers.testClocks.create({
+    frozen_time: Math.floor(Date.now() / 1000),
+    name: 'DPW portal preflight ' + new Date().toISOString().slice(0, 16),
+  });
   const partners = {};
-  // a and b are the partners under test; c is a throwaway used only to try the portal key's write.
   for (const [name, cents] of [['a', 10000], ['b', 5000], ['c', 4000], ['d', 6000]]) {
     const email = `dpw-portal-${name}-${randomBytes(4).toString('hex')}@example.com`;
     const customer = await s.customers.create({
-      email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: clock.id,
+      email, name: 'Fictional Partner ' + name.toUpperCase(), test_clock: name === 'c' ? preflightClock.id : clock.id,
       address: { line1: '100 Example Street', city: 'Tulsa', state: 'OK', postal_code: '74103', country: 'US' },
       payment_method: 'pm_card_visa', invoice_settings: { default_payment_method: 'pm_card_visa' },
       metadata: { dpw_fixture: 'portal-sandbox' },
@@ -108,21 +114,21 @@ async function setup() {
   // ---- Portal key: exactly the calls the function makes must work; anything broader must not. ----
   const C = partners.c;
   const needed = {
-    'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(clock.id),
+    'GET test clock (Test clocks: Read)': () => portal.testHelpers.testClocks.retrieve(preflightClock.id),
     'GET customer (Customers: Read)': () => portal.customers.retrieve(C.customer),
-    'GET customers by email + test_clock (Customers: Read)': () => portal.customers.list({ email: C.email, test_clock: clock.id, limit: 2 }),
+    'GET customers by email + test_clock (Customers: Read)': () => portal.customers.list({ email: C.email, test_clock: preflightClock.id, limit: 2 }),
     'GET subscriptions + latest_invoice (Subscriptions: Read, Invoices: Read)': () =>
       portal.subscriptions.list({ customer: C.customer, status: 'all', limit: 100, expand: ['data.latest_invoice'] }),
     'POST subscription item price, no proration (Subscriptions: Write)': () => portal.subscriptions.update(C.subscription, {
       items: [{ id: C.item, quantity: 1, price_data: { product, currency: 'usd', recurring: { interval: 'month', interval_count: 1 }, unit_amount: 4500 } }],
       proration_behavior: 'none', metadata: { dpw_portal_change: 'preflight' },
-    }, { idempotencyKey: 'dpw-preflight-' + clock.id }),
+    }, { idempotencyKey: 'dpw-preflight-' + preflightClock.id }),
   };
   const refused = {
     'create a customer': () => portal.customers.create({ email: 'never@example.com' }),
     'create a payment': () => portal.paymentIntents.create({ amount: 100, currency: 'usd' }),
     'create a refund': () => portal.refunds.create({ charge: 'ch_none' }),
-    'advance a test clock': () => portal.testHelpers.testClocks.advance(clock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
+    'advance a test clock': () => portal.testHelpers.testClocks.advance(preflightClock.id, { frozen_time: Math.floor(Date.now() / 1000) + 60 }),
     'list payment methods': () => portal.paymentMethods.list({ customer: C.customer }),
     'list charges': () => portal.charges.list({ limit: 1 }),
   };
@@ -140,6 +146,7 @@ async function setup() {
   assert.equal(cAfter.items.data[0].price.unit_amount, 4500);
   assert.equal(cAfter.latest_invoice, C.first_invoice, 'the write created no invoice');
   delete partners.c;
+  await s.testHelpers.testClocks.del(preflightClock.id);
 
   await mkdir(new URL('../supabase/.temp/', import.meta.url), { recursive: true });
   await writeFile(FIXTURE, JSON.stringify({ clock: clock.id, product, fixtureProduct, product250, autoTax, partners }, null, 2));
@@ -454,6 +461,20 @@ async function run() {
   console.log(`\n${results.length} checks passed. Clock ${fx.clock} kept for review; delete it with: node tests/portal-integration.mjs cleanup`);
 }
 
+// Earlier runs' fixtures: every "DPW portal …" test clock (with its fictional customers) is deleted
+// and every product tagged dpw_fixture=portal-sandbox archived. A passing run's clock is kept for
+// review until the next run; its IDs stay in that run's summary. Never touches anything else.
+async function clearEarlierFixtures(s) {
+  let clocks = 0, products = 0;
+  for await (const c of s.testHelpers.testClocks.list({ limit: 100 })) {
+    if (!c.livemode && c.name?.startsWith('DPW portal ')) { await s.testHelpers.testClocks.del(c.id); clocks++; }
+  }
+  for await (const p of s.products.list({ active: true, limit: 100 })) {
+    if (!p.livemode && p.metadata?.dpw_fixture === 'portal-sandbox') { await s.products.update(p.id, { active: false }); products++; }
+  }
+  console.log(`Earlier fixtures cleared: ${clocks} test clock(s) deleted, ${products} fixture product(s) archived.`);
+}
+
 async function cleanup() {
   // Deleting the test clock deletes its fictional customers, subscriptions and invoices.
   const id = process.argv[3] ?? JSON.parse(await readFile(FIXTURE, 'utf8')).clock;
@@ -464,6 +485,7 @@ async function cleanup() {
   assert(!clock.livemode && clock.name?.startsWith('DPW portal '), 'only DPW portal test clocks are deleted');
   await s.testHelpers.testClocks.del(id);
   console.log('Deleted test clock', id, 'and its fictional customers.');
+  await clearEarlierFixtures(s);
 }
 
 const command = process.argv[2];
