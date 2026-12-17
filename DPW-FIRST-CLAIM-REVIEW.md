@@ -1,0 +1,14 @@
+# DPW first-time self-service claim (review only)
+
+The eligibility guard is not imported from a route and cannot create auth users, send mail, write mappings, or modify Stripe. The existing public invite-only and private staff fallback remain unchanged.
+
+Expected interaction: Partner enters the email used for giving. Show the same neutral response whether or not there is a match. Verify control of the inbox with a one-time setup code, then offer password creation only for a confirmed match. Future logins and password recovery remain as they are. Route unresolved cases to DPW’s designated private partner contact without revealing whether a Stripe or Auth record exists. Do not send setup codes or details to a generic staff inbox.
+
+Release gates:
+- Design a complete private Stripe identity roster with normalized email and exact account/mode scope. Backfill and reconcile all pages, then replay signed create/update/delete events and prove freshness. Stripe exact-case email listing or partial data never establishes uniqueness. The supplied callback is a contract, not a deployed roster. No authoritative set means no automatic claim.
+- Use a dedicated, server-owned one-time inbox proof. Enforce neutral responses, bounded sends and attempts per address and network, short expiries, role isolation, replay protection, and a disabled-by-default flag. Do not enable open Supabase signup or implicitly change the policy for existing partners. Treat a record without a completed proof as unverified and avoid resetting or enrolling an existing staff identity.
+- Atomically consume proof and bind the single Auth user, normalized giving email, customer and subscription. Enforce uniqueness under concurrent confirmations and check again at bind time; do not overwrite any existing binding. An uncertain Auth/DB partial success must remain closed pending private reconciliation. Ensure the verified inbox proof is never taken from browser inputs. The guard expects server-held proof claimed exclusively for that attempt; calling the guard alone grants nothing.
+- Reuse existing sign-in, recovery and amount update. Confirm same subscription, no proration or immediate charge, and one paid next renewal at the revised price in Stripe's sandbox; do not send real donor email.
+- Before exposing any new entry, verify signed-out mobile copy, controlled delivery, claim/reset, unrelated-account isolation, duplicate and reverse-order concurrency, expiry and replay, one-time book and offline cheque exclusions, and fallback. Roll back by leaving the claim flag off; existing invited partners remain unaffected.
+
+Local fixture: `node --test supabase/functions/_shared/partner-claim.test.mjs`. It exercises discovery and the existing monthly billing eligibility guard. It does not simulate email delivery, DB atomicity or the payment clock.
