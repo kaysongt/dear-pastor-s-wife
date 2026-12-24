@@ -35,6 +35,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700;9..144,800;9..144,900&family=Jost:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="partner-entry.css" />
 </head>
 <body data-page="partnership">
   <div data-chrome="top"></div>
@@ -103,31 +104,19 @@
           <button type="button" class="donate-method" data-method="bank" id="donateBankBtn">🏦 Bank transfer (ACH)</button>
         </div>
         <p class="donate-note"><span class="lock" aria-hidden="true">🔒</span> Processed securely by Stripe. Pay by card, Apple Pay, Google Pay, or bank transfer (ACH). Your details are encrypted and never stored on our servers.</p>
-        <p class="donate-note"><strong>Already giving monthly?</strong> <a href="#manage-partnership">Manage my partnership</a></p>
+        <p class="donate-note"><strong>Already giving monthly?</strong> <a href="partnership-sign-in.html">Partner sign-in</a></p>
       </aside>
     </section>
 
     <section class="section-shell page-section" id="manage-partnership" aria-labelledby="manage-partnership-heading">
-      <div class="section-heading">
-        <p class="eyebrow">For existing monthly partners</p>
-        <h2 id="manage-partnership-heading">Manage my partnership</h2>
-        <p>Check your most recent giving receipt and choose the provider you used. To change a monthly gift, update your existing gift instead of starting a new one.</p>
-      </div>
-      <div class="partner-vision">
+      <div class="dpw-entry-panel">
         <div>
-          <h3>DPW partner portal (Stripe)</h3>
-          <p>If DPW sent you an invitation, sign in with the email you used to give. If you haven’t received an invitation or you’re not sure which provider you used, contact DPW privately. We’ll confirm when your requested change can take effect.</p>
-          <a class="button primary" href="partner-sign-in.html">Partner sign-in</a>
-          <a class="button ghost" href="mailto:connect@dearpastorswife.org?subject=Change%20my%20DPW%20monthly%20gift">Request a change privately</a>
+          <p class="dpw-entry-kicker">Already a monthly partner?</p>
+          <h2 id="manage-partnership-heading">Manage my partnership</h2>
+          <p class="dpw-entry-intro">Sign in to manage your existing monthly gift.</p>
         </div>
-        <div>
-          <h3>Tithely</h3>
-          <p>Sign in to Tithely with the email you used to give. Choose <strong>Recurring</strong>, select your existing Dear Pastor’s Wife gift, then choose <strong>Edit</strong> (the pencil icon). Review your changes and choose <strong>Update Recurring Gift</strong>.</p>
-          <p>Can’t sign in? Use the manage link in your original Tithely setup email or latest Tithely receipt.</p>
-          <a class="button primary" href="https://give.tithe.ly/">Sign in to Tithely</a>
-        </div>
+        <a class="button primary dpw-entry-action" href="partnership-sign-in.html">Partner sign-in</a>
       </div>
-      <p class="donate-note">This page doesn’t change your gift or charge you. Please don’t email card or bank details.</p>
     </section>
 
     <!-- Impact stories -->
