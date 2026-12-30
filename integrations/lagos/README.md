@@ -14,6 +14,12 @@ Use Node 24, playwright-core 1.66.1 and installed Edge (or set RSVP_BROWSER to c
 4. With synthetic data verify the four fields, literal phone and formula-like text, duplicate retries, failed challenge, conflicting details, disabled state, private permissions and exact saved row. Check keyboard, phone and desktop with the real widget. Keep the page closed until these pass and DPW approves release. No production tests, mail or rollout in this draft.
 5. Filter Event ID = lagos-2027 to prepare the later retreat package follow-up. Event city and country describe the retreat only. Do not infer a guest's residence, enroll anyone in marketing or bypass suppression. Future invitations require independently recorded permission.
 
+## Partner records
+
+An authorised owner can run `preparePartnersTab_` separately while intake is off. This creates headers only. All workbook viewers can see every tab. Confirm the same readers are authorised for both lists before using a shared file. Otherwise keep partners in a separate restricted workbook. The public handler writes only to Event RSVPs.
+
+Use verified partner records from the US breakfast as a starting point after access and import approval. Attendance or a one-time gift alone does not establish partnership. Leave unknown locations and permission blank. Do not infer marketing permission, copy donation details, or reconstruct missing attendance lists. An event RSVP permits follow-up for that event only.
+
 ## Stop intake
 
 Set LAGOS_ENABLED=no and remove the public endpoint and sitekey from the page. Disable the dedicated web app deployment if needed. Preserve approved records according to DPW's retention policy. No giving or other event paths depend on this integration.

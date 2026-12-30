@@ -39,12 +39,37 @@ const context = vm.createContext({
   } } }
 });
 vm.runInContext(read('integrations/lagos/Code.gs'), context);
+const tabs = new Map();
+context.SpreadsheetApp = { openById(id) {
+  assert.equal(id, 'fixture');
+  return {
+    getSheetByName: name => tabs.get(name),
+    insertSheet(name) {
+      assert(!tabs.has(name));
+      const tab = {
+        getRange() { return this; }, setValues(values) { this.values = values; return this; },
+        setBackground() { return this; }, setFontColor() { return this; }, setFontWeight() {},
+        setFrozenRows() {}, setColumnWidths() {}, setColumnWidth() {}, getMaxRows() { return 1000; },
+        createFilter() {}
+      };
+      tabs.set(name, tab);
+      return tab;
+    }
+  };
+} };
+context.prepareEmptyTab_();
+context.preparePartnersTab_();
+assert.equal(tabs.size, 2);
+assert.equal(tabs.get('Event RSVPs').values[0][0], 'Event ID');
+assert.equal(tabs.get('Partners').values[0].at(-1), 'Marketing permission');
+assert.throws(() => context.preparePartnersTab_(), /existing tab/);
 const submit = data => context.doPost({ postData: { contents: JSON.stringify(data) } });
 const data = { firstName: '=1+1', lastName: 'Test', email: 'fixture@example.invalid', phone: '+234 800 000 0000',
   request: crypto.randomUUID(), token: 'good' };
 rows.push(vm.runInContext('HEADERS.slice()', context));
 assert.deepEqual(submit(data), { saved: false });
 config.LAGOS_ENABLED = 'yes';
+assert.throws(() => context.prepareEmptyTab_(), /configuration/);
 for (const bad of [{ email: 'invalid' }, { phone: 'a1234567' }, { firstName: ' ' }, { lastName: null },
   { token: 'wrong' }, { marketing: true }, { request: 'invalid' }, { country: 'Nigeria' }]) {
   assert.deepEqual(submit({ ...data, ...bad }), { saved: false });
@@ -126,7 +151,7 @@ async function test() {
       const before = posts;
       await page.keyboard.press('Enter');
       assert.equal(posts, before);
-      await page.locator('[name=phone]').fill('08000000000');
+      await page.locator('[name=phone]').fill(width < 390 ? '08000000000' : '+234 800 000 0000');
       await page.keyboard.press('Tab');
       assert(await page.locator('button:focus').count());
       mode = 'stale';
@@ -142,6 +167,7 @@ async function test() {
       console.log('Browser passed at ' + width + 'px: layout, keyboard, validation, stale response, double submit and success.');
     }
     assert.equal(rows.length, 3);
+    assert.equal(tabs.get('Partners').values.length, 1);
     assert.deepEqual(Array.from(rows[2].slice(0, 7)), ['lagos-2027', 'Lagos', 'Nigeria', 'Ada', 'Example', 'ada@example.invalid', '08000000000']);
     assert.deepEqual(errors, []);
     console.log('One synthetic RSVP across four widths. No live traffic.');

@@ -37,7 +37,8 @@
               <label>Last name<input name="lastName" required maxlength="80" autocomplete="family-name"></label>
             </div>
             <label>Email address<input type="email" name="email" required maxlength="254" autocomplete="email" spellcheck="false"></label>
-            <label>Phone number<input type="tel" name="phone" required maxlength="40" autocomplete="tel"></label>
+            <label>Phone number<input type="tel" name="phone" required maxlength="40" autocomplete="tel" aria-describedby="phone-help"></label>
+            <p id="phone-help" class="notice">You can use your local Nigerian number or start with +234.</p>
             <p class="notice">DPW will use your details to contact you about this retreat only. No payment is due today.</p>
             <div id="check"></div>
             <button disabled>Send my RSVP <span aria-hidden="true">→</span></button>

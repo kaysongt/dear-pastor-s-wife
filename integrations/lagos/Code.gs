@@ -4,20 +4,29 @@ const TAB = "'Event RSVPs'!";
 const HEADERS = ['Event ID', 'Event city', 'Event country', 'First name', 'Last name',
   'Email', 'Phone', 'Received UTC', 'Contact purpose'];
 
-// Manual setup only. Never initialize or replace a tab during a public request.
+// Run each setup explicitly. Only use a shared workbook if both tabs have the same approved readers.
 function prepareEmptyTab_() {
+  prepareTab_('Event RSVPs', HEADERS);
+}
+
+function preparePartnersTab_() {
+  prepareTab_('Partners', ['First name', 'Last name', 'Email', 'Phone', 'City', 'Country',
+    'Source', 'Partner status', 'Verified on', 'Marketing permission']);
+}
+
+function prepareTab_(name, headers) {
   const config = PropertiesService.getScriptProperties().getProperties();
   if (!config.MASTER_SHEET_ID || config.LAGOS_ENABLED === 'yes') throw Error('Check private configuration');
   const book = SpreadsheetApp.openById(config.MASTER_SHEET_ID);
-  if (book.getSheetByName('Event RSVPs')) throw Error('Review the existing tab');
-  const sheet = book.insertSheet('Event RSVPs');
-  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS])
+  if (book.getSheetByName(name)) throw Error('Review the existing tab');
+  const sheet = book.insertSheet(name);
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers])
     .setBackground('#601938').setFontColor('#ffffff').setFontWeight('bold');
   sheet.setFrozenRows(1);
-  sheet.setColumnWidths(1, HEADERS.length, 155);
-  sheet.setColumnWidth(6, 260);
-  sheet.setColumnWidth(8, 220);
-  sheet.getRange('A:I').createFilter();
+  sheet.setColumnWidths(1, headers.length, 155);
+  sheet.setColumnWidth(headers.indexOf('Email') + 1, 260);
+  sheet.setColumnWidth(headers.indexOf('Phone') + 1, 200);
+  sheet.getRange(1, 1, sheet.getMaxRows(), headers.length).createFilter();
 }
 
 function clean(value, limit) {
@@ -47,6 +56,12 @@ function verify(token, secret) {
     ['dearpastorswife.org', 'www.dearpastorswife.org'].includes(proof.hostname);
 }
 
+// Compare the common local and international forms without changing the saved number
+// or inferring the guest's country of residence.
+function comparablePhone_(value) {
+  return String(value).replace(/[ ().-]/g, '').replace(/^\+234([789]\d{9})$/, '0$1');
+}
+
 function save(id, values) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw Error();
@@ -59,7 +74,8 @@ function save(id, values) {
     // A different name or number requires private review. Never overwrite an existing RSVP.
     if (matches.length === 1) {
       const row = matches[0];
-      return values.every((v, i) => v === row[i]) && !!row[7] && row[8] === 'Retreat only';
+      return values.slice(0, 6).every((v, i) => v === row[i]) &&
+        comparablePhone_(values[6]) === comparablePhone_(row[6]) && !!row[7] && row[8] === 'Retreat only';
     }
     const row = values.concat(new Date().toISOString(), 'Retreat only');
     // RAW preserves leading zeros, international prefixes and literal user input.
