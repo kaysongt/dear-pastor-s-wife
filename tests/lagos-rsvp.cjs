@@ -22,7 +22,7 @@ assert.equal(doc.querySelectorAll('time[datetime^="2027-03-"]').length, 2);
 assert.doesNotMatch(html, /£300|₦|800[,.]000|buy\.stripe|checkout\.stripe|Online RSVPs aren.t open/);
 for (const resource of [...doc.querySelectorAll('link[href]'),...doc.querySelectorAll('img[src]')]) {
  const file = resource.getAttribute('href') || resource.getAttribute('src');
- if(!/^https?:/.test(file)) assert.ok(fs.existsSync(path.resolve(root,'lagos',file)), 'Missing '+file);
+ if(!/^https?:/.test(file)) assert.ok(fs.existsSync(path.resolve(root,'lagos',file.split(/[?#]/)[0])), 'Missing '+file);
 }
 for (const filename of fs.readdirSync(root).filter(p=>/\.html$/.test(p)||/^sitemap/.test(p))) {
  assert.doesNotMatch(fs.readFileSync(path.join(root,filename),'utf8'), /href=["'][^"']*\/lagos\/?["']|<loc>[^<]*\/lagos\//, filename+' must not advertise the unlisted invitation');
